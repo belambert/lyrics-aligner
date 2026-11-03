@@ -1,14 +1,62 @@
 [project]
 name = "lyrics-transcriber"
 version = "0.1.0"
-description = "Add your description here"
+description = "Create time-synced lyrics for Spotify tracks and publish them to LRCLIB."
 readme = "README.md"
 authors = [
     { name = "Ben Lambert", email = "blambert@gmail.com" }
 ]
-requires-python = ">=3.14"
-dependencies = []
+requires-python = ">=3.13"
+dependencies = [
+    "demucs>=4.0.1",
+    "httpx>=0.28",
+    "numpy>=2.0",
+    "soundfile>=0.13",
+    "torch>=2.9",
+    "torchaudio>=2.9",
+    "transformers>=4.57",
+    "typer>=0.20",
+    "yt-dlp>=2025.10",
+]
+
+[project.scripts]
+lyrics-transcriber = "lyrics_transcriber.cli:app"
+
+[dependency-groups]
+dev = [
+    "black>=25.1",
+    "isort>=6.0",
+    "mypy>=1.18",
+    "pytest>=8.4",
+]
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
+  { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
+]
+torchaudio = [
+  { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
+  { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.isort]
+profile = "black"
+
+[[tool.mypy.overrides]]
+module = ["demucs.*", "torchaudio.*", "yt_dlp.*"]
+ignore_missing_imports = true
 
 [build-system]
-requires = ["uv_build>=0.12.21,<0.13.0"]
+requires = ["uv_build>=0.9,<0.13"]
 build-backend = "uv_build"
