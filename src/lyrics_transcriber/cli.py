@@ -1,0 +1,62 @@
+"""Command-line interface."""
+
+from pathlib import Path
+from typing import Annotated
+
+import typer
+
+from . import lrc
+from .audio import NoMatchError
+from .lrclib import LRCLib
+from .pipeline import process
+from .spotify import Spotify
+from .sync import Syncer
+
+app = typer.Typer(no_args_is_help=True)
+
+
+@app.command("process")
+def process_cmd(
+    refs: Annotated[
+        list[str],
+        typer.Argument(help="Spotify track, album or playlist URLs, URIs or IDs."),
+    ],
+    out: Annotated[Path, typer.Option(help="Directory for the LRC files.")] = Path(
+        "lyrics"
+    ),
+    cache: Annotated[Path, typer.Option(help="Directory for downloaded audio.")] = Path(
+        ".cache/audio"
+    ),
+    force: Annotated[
+        bool, typer.Option(help="Redo tracks that already have lyrics.")
+    ] = False,
+):
+    """Create synced lyrics for every track that LRCLIB doesn't have them for."""
+    out.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
+    spotify, lrclib, syncer = Spotify(), LRCLib(), Syncer()
+
+    tracks = [t for ref in refs for t in spotify.tracks(ref)]
+    for i, track in enumerate(tracks, 1):
+        typer.echo(f"[{i}/{len(tracks)}] {track.name}")
+        try:
+            typer.echo(f"  {process(track, syncer, lrclib, out, cache, force)}")
+        except NoMatchError as e:
+            # one unmatched track shouldn't stop an album or playlist
+            typer.echo(f"  skipped: {e}")
+
+
+@app.command()
+def publish(
+    files: Annotated[list[Path], typer.Argument(help="Reviewed LRC files to upload.")],
+):
+    """Upload LRC files to LRCLIB, skipping tracks that have gained synced lyrics since."""
+    lrclib = LRCLib()
+    for path in files:
+        track, plain, synced = lrc.read(path)
+        record = lrclib.get(track)
+        if record and record["syncedLyrics"]:
+            typer.echo(f"{path}: skipped, LRCLIB already has synced lyrics")
+            continue
+        lrclib.publish(track, plain, synced)
+        typer.echo(f"{path}: published")

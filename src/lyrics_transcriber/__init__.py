@@ -1,2 +1,1 @@
-def hello() -> str:
-    return "Hello from lyrics-transcriber!"
+"""Create time-synced lyrics for Spotify tracks and publish them to LRCLIB."""
