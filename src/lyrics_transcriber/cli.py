@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from dotenv import find_dotenv, load_dotenv
 
 from . import lrc
 from .audio import NoMatchError
@@ -13,6 +14,13 @@ from .spotify import Spotify
 from .sync import Syncer
 
 app = typer.Typer(no_args_is_help=True)
+
+
+@app.callback()
+def main():
+    """Create time-synced lyrics for Spotify tracks and publish them to LRCLIB."""
+    # credentials can live in a .env file; variables already set take precedence
+    load_dotenv(find_dotenv(usecwd=True))
 
 
 @app.command("process")
