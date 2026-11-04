@@ -102,7 +102,8 @@ which is much easier and more accurate than transcribing it. This uses CTC
 forced alignment:
 
 1. **Text normalization.** Each line is lowercased, accents are stripped
-   (Unicode NFKD), curly apostrophes are straightened, and everything except
+   (Unicode NFKD), letters NFKD leaves alone are spelled out (`œ` as `oe`, `æ`
+   as `ae`, `ß` as `ss`), curly apostrophes are straightened, and everything except
    `a-z` and `'` is removed, because that is the aligner's whole alphabet. Every
    remaining letter is tagged with the line it came from.
 2. **Letter probabilities.** The vocals go through
