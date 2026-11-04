@@ -54,8 +54,127 @@ needed, then upload the ones you're happy with:
 the meantime. Each upload solves LRCLIB's proof-of-work challenge, which can take a
 while.
 
+## How Alignment Works
+
+All of the timing work lives in `src/lyrics_transcriber/sync.py`.
+
+### Vocal Isolation
+
+The song is decoded with ffmpeg to 44.1kHz stereo and run through Demucs
+(`htdemucs`), which splits it into vocals, drums, bass and other stems. Only the
+vocal stem is kept. It is mixed down to mono and resampled to 16kHz for the
+speech models. Removing the music matters a lot: speech models are trained on
+speech, and guitars and drums otherwise look like noisy consonants.
+
+### Finding Silence
+
+Demucs isn't perfect, so instrumental sections leave a faint residue in the
+vocal stem. The aligner would happily place lyrics on it. To prevent that, the
+vocal stem is cut into 20ms frames (matching the aligner's frame rate) and each
+frame's loudness is measured. A frame counts as *voiced* if it is within 40dB of
+the stem's typical singing level (its 95th-percentile loudness). In practice
+singing sits near 0dB on that scale and bleed sits around -60dB, so the
+threshold has plenty of margin. Voiced regions are then widened by 0.25s on each
+side so that quiet word onsets and trailing consonants aren't cut off.
+
+### Forced Alignment
+
+When the lyric text is known, the problem is only *when* each line is sung,
+which is much easier and more accurate than transcribing it. This uses CTC
+forced alignment:
+
+1. **Text normalization.** Each line is lowercased, accents are stripped
+   (Unicode NFKD), curly apostrophes are straightened, and everything except
+   `a-z` and `'` is removed, because that is the aligner's whole alphabet. Every
+   remaining letter is tagged with the line it came from.
+2. **Letter probabilities.** The vocals go through
+   `MahmoudAshraf/mms-300m-1130-forced-aligner`, a wav2vec2 model (Meta's MMS)
+   fine-tuned for alignment. For every 20ms frame it outputs a log-probability
+   for each letter plus a special *blank* (no new letter here). Audio is
+   processed in 30s windows with 2s of context on each side, keeping only the
+   centre of each window, so memory stays flat for long songs.
+3. **Silence penalty.** In frames that aren't voiced, every letter's
+   log-probability is lowered by 10, which strongly favours *blank* there
+   without making alignment impossible if the silence detection is wrong.
+4. **Viterbi search.** A dynamic-programming search finds the single most
+   likely path through the frames that emits exactly the lyric letters, in
+   order, with blanks allowed between them (the standard CTC topology: a frame
+   can repeat the current symbol, move to the next one, or skip a blank between
+   two different letters). Backtracking gives the first and last frame of every
+   letter.
+5. **Line timing.** A line starts at its first letter's first frame and ends
+   after its last letter's last frame. Lines with no letters at all (`...`,
+   numbers) have nothing to align and are dropped.
+6. **Stray letters.** Occasionally a single letter latches onto a blip of noise
+   far from the rest of its line, which would drag the line's start time
+   seconds early. Any lone letter separated from its neighbour at either end of
+   a line by more than 1.5s is ignored when computing that line's times. Longer
+   pieces are kept, since singers really do pause mid-line ("Hello... it's me");
+   dropping those too measured worse.
+7. **Confidence.** Each line's score is the mean log-probability of its letters
+   over their frames. The three lowest-scoring lines are written into the LRC
+   header so a reviewer knows where to look first.
+
+Before alignment, section markers from LRCLIB's plain lyrics (lines like
+`[Chorus]` or `(Verse 2)`) and blank lines are removed, since they aren't sung.
+
+### Transcription
+
+When LRCLIB has no lyrics, Whisper (`openai/whisper-large-v3-turbo`)
+transcribes the vocal stem with segment timestamps. Its output then gets
+three fixes:
+
+1. **Hallucinations.** Whisper invents text over silence ("Thank you.",
+   "Hmm."). Segments where less than 20% of the frames are voiced are
+   dropped.
+2. **Word timing.** Whisper's timestamps are coarse, so every transcribed word
+   is aligned individually with the same CTC aligner as above.
+3. **Line breaks.** Whisper's segments are sentence-like and don't follow lyric
+   lines, so the aligned words are regrouped. A new line starts:
+   - before a capitalized word, because Whisper capitalizes the first word of
+     each lyric line. "I", "I'm" and similar are excluded, and the current line
+     must already have 3 words, so names ("I'm in California") don't split it;
+   - after a word ending in `.`, `!` or `?`;
+   - wherever the vocals actually go silent between two words. Gaps between
+     aligned words alone aren't trusted: CTC marks each letter at an instant,
+     so a held note looks like a gap;
+   - after 16 words, as a fallback.
+
+If the transcription contains no Latin letters at all, the alignment steps are
+skipped and Whisper's own segment timestamps are used.
+
+### LRC Output
+
+Lines are written as `[mm:ss.xx] text`. When more than 4s passes between the
+end of one line and the start of the next, an empty timestamped line marks the
+gap, which players use to clear the screen during instrumental breaks. One is
+also written at the end of the last line. The header holds the Spotify ID,
+title, artist, album and exact duration, which `publish` reads back, plus how
+the lyrics were made and the low-confidence lines.
+
+`publish` sends the LRC body as the synced lyrics and derives the plain lyrics
+from it, turning the gap markers into blank lines between stanzas.
+
+### Accuracy
+
+Measured by aligning LRCLIB's plain lyrics for songs that already have synced
+lyrics, and comparing each line's start time with LRCLIB's:
+
+| Song                             | Lines | Median error | Within 0.5s |
+|----------------------------------|-------|--------------|-------------|
+| Adele - Hello                    | 48    | 0.09s        | 94%         |
+| The Killers - Mr. Brightside     | 46    | 0.12s        | 91%         |
+| Radiohead - Weird Fishes/Arpeggi | 30    | 0.09s        | 83%         |
+
+Results vary by a few points between runs because Demucs applies a random time
+shift during separation. Most large errors come from wordless vocals ("ooh"),
+which are real singing that lyric lines can be pulled into.
+
 ## Limitations
 
+- Playlists don't work yet. Spotify only returns a playlist's tracks to apps
+  logged in as a user, and this tool uses app-only credentials. Tracks and
+  albums work.
 - Alignment only handles Latin-script lyrics (accents are stripped). For lyrics in
   other scripts the tool transcribes instead and keeps Whisper's coarser timestamps.
 - Digits and symbols in lyrics aren't aligned, so a line made only of them is dropped.
