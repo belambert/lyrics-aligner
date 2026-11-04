@@ -1,11 +1,12 @@
 """Resolve Spotify tracks, albums and playlists into track metadata."""
 
-import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 import httpx
+
+from . import auth
 
 API = "https://api.spotify.com/v1"
 KINDS = ("track", "album", "playlist")
@@ -37,20 +38,15 @@ def parse_ref(ref: str) -> tuple[str | None, str]:
 
 
 class Spotify:
-    def __init__(self, client_id: str | None = None, client_secret: str | None = None):
-        client_id = client_id or os.environ["SPOTIFY_CLIENT_ID"]
-        client_secret = client_secret or os.environ["SPOTIFY_CLIENT_SECRET"]
-        r = httpx.post(
-            "https://accounts.spotify.com/api/token",
-            data={"grant_type": "client_credentials"},
-            auth=(client_id, client_secret),
-        )
-        r.raise_for_status()
+    def __init__(self):
         self.http = httpx.Client(
             base_url=API,
-            headers={"Authorization": f"Bearer {r.json()['access_token']}"},
+            headers={"Authorization": f"Bearer {auth.access_token()}"},
             timeout=30,
         )
+
+    def me(self) -> dict:
+        return self._get("/me")
 
     def tracks(self, ref: str) -> list[Track]:
         """Return the tracks for a track, album or playlist reference."""
@@ -90,8 +86,9 @@ class Spotify:
             yield _to_track(t, album["name"])
 
     def _playlist(self, id: str) -> Iterator[Track]:
-        for item in self._pages(f"/playlists/{id}/tracks", limit=100):
-            t = item.get("track")
+        for entry in self._pages(f"/playlists/{id}/items", limit=50):
+            # newer responses call the track "item"; older ones called it "track"
+            t = entry.get("item") or entry.get("track")
             # skip podcast episodes and unavailable/local tracks
             if t and t.get("type") == "track" and t.get("id"):
                 yield _to_track(t, t["album"]["name"])
