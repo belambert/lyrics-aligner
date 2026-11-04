@@ -33,6 +33,24 @@ credentials in a `.env` file in the project directory (it's git-ignored):
 The tool loads `.env` from the current directory or the nearest parent that has
 one. Environment variables that are already set take precedence over the file.
 
+Tracks and albums work with just those credentials. Playlists need you to log
+in as a Spotify user, once:
+
+1. In the Spotify dashboard, add `http://127.0.0.1:8888/callback` as a redirect
+   URI for your app (or set `SPOTIFY_REDIRECT_URI` to one you've registered).
+2. Get a login link and open it in any browser:
+
+       uv run lyrics-transcriber login
+
+3. After you approve, the browser goes to the redirect address and shows an
+   error page, because nothing is listening there. That's expected; copy the
+   address from the address bar and finish logging in:
+
+       uv run lyrics-transcriber login 'http://127.0.0.1:8888/callback?code=...'
+
+The login is saved in `~/.cache/lyrics-transcriber/` and renewed automatically.
+`uv run lyrics-transcriber logout` forgets it.
+
 ## Usage
 
 Process tracks, albums or playlists (URLs, `spotify:` URIs or bare IDs):
@@ -172,9 +190,8 @@ which are real singing that lyric lines can be pulled into.
 
 ## Limitations
 
-- Playlists don't work yet. Spotify only returns a playlist's tracks to apps
-  logged in as a user, and this tool uses app-only credentials. Tracks and
-  albums work.
+- Playlists need a user login (see Setup). Spotify may still restrict new apps
+  to playlists that the logged-in user owns or follows.
 - Alignment only handles Latin-script lyrics (accents are stripped). For lyrics in
   other scripts the tool transcribes instead and keeps Whisper's coarser timestamps.
 - Digits and symbols in lyrics aren't aligned, so a line made only of them is dropped.

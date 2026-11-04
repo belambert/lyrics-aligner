@@ -6,7 +6,7 @@ from typing import Annotated
 import typer
 from dotenv import find_dotenv, load_dotenv
 
-from . import lrc
+from . import auth, lrc
 from .audio import NoMatchError
 from .lrclib import LRCLib
 from .pipeline import process
@@ -68,3 +68,29 @@ def publish(
             continue
         lrclib.publish(track, plain, synced)
         typer.echo(f"{path}: published")
+
+
+@app.command()
+def login(
+    url: Annotated[
+        str | None,
+        typer.Argument(help="The address the browser landed on after approving."),
+    ] = None,
+):
+    """Log in to Spotify as a user, which Spotify requires for reading playlists.
+
+    Run once to get a link to approve, then again with the address the browser
+    ends up on (the page itself will fail to load; that's expected).
+    """
+    if url is None:
+        typer.echo(f"Open this link and approve access:\n\n  {auth.login_url()}\n")
+        typer.echo("Then run:  lyrics-transcriber login '<address you landed on>'")
+        return
+    auth.finish_login(url)
+    typer.echo(f"Logged in as {Spotify().me()['display_name']}")
+
+
+@app.command()
+def logout():
+    """Forget the saved Spotify login."""
+    typer.echo("Logged out" if auth.logout() else "Not logged in")
