@@ -17,4 +17,5 @@ lyrics/
 uv.lock
 
 # Secrets
-.env
+.env*
+!.env.example
