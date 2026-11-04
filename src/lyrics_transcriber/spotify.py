@@ -1,6 +1,7 @@
 """Resolve Spotify tracks, albums and playlists into track metadata."""
 
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -10,6 +11,8 @@ from . import auth
 
 API = "https://api.spotify.com/v1"
 KINDS = ("track", "album", "playlist")
+RETRIES = 6  # for rate limits
+MAX_WAIT = 120  # seconds
 REF_RE = re.compile(
     r"(?:spotify:|open\.spotify\.com/(?:intl-\w+/)?)(track|album|playlist)[:/](\w+)"
 )
@@ -64,7 +67,19 @@ class Spotify:
         raise ValueError(f"no Spotify track, album or playlist with ID {id}")
 
     def _get(self, url: str, **params) -> dict:
-        r = self.http.get(url, params=params)
+        # httpx replaces a URL's query string with `params` even when it's empty,
+        # which would strip the offset from Spotify's "next" page links
+        for _ in range(RETRIES):
+            r = self.http.get(url, params=params or None)
+            wait = float(r.headers.get("Retry-After", 5))
+            # a long ban isn't worth sitting through; fail and let the user retry
+            if r.status_code != 429 or wait > MAX_WAIT:
+                break
+            time.sleep(wait)
+        if r.status_code == 429:
+            raise RuntimeError(
+                f"Spotify is rate-limiting this app; try again in {wait / 3600:.1f} hours"
+            )
         r.raise_for_status()
         return r.json()
 
@@ -86,6 +101,18 @@ class Spotify:
             yield _to_track(t, album["name"])
 
     def _playlist(self, id: str) -> Iterator[Track]:
+        try:
+            yield from self._playlist_items(id)
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code not in (403, 404):
+                raise
+            raise PermissionError(
+                f"Spotify won't share playlist {id}: new Spotify apps can only read "
+                "playlists the logged-in user owns (run `login` if you haven't). "
+                "Copy its tracks into a playlist of your own and use that instead."
+            ) from e
+
+    def _playlist_items(self, id: str) -> Iterator[Track]:
         for entry in self._pages(f"/playlists/{id}/items", limit=50):
             # newer responses call the track "item"; older ones called it "track"
             t = entry.get("item") or entry.get("track")
