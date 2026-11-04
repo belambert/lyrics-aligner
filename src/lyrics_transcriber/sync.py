@@ -80,9 +80,9 @@ class Syncer:
         ref = wav.mean(0)
         mean, std = ref.mean(), ref.std()
 
-        out = apply_model(
-            self.demucs, ((wav - mean) / std)[None], device=self.device, split=True
-        )
+        # Demucs shifts the input by a random offset by default, so reruns differ
+        x = ((wav - mean) / std)[None]
+        out = apply_model(self.demucs, x, device=self.device, split=True, shifts=0)
         voc = out[0, self.demucs.sources.index("vocals")].cpu() * std + mean
         return AF.resample(voc.mean(0), sr, SR).numpy()
 
