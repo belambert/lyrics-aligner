@@ -13,8 +13,8 @@ Give it a Spotify track, album or playlist and, for each track, it:
 4. Times the lyrics:
    - **Aligned:** if LRCLIB has plain (unsynced) lyrics, each line is timed by CTC
      forced alignment against the vocals (MMS forced aligner).
-   - **Transcribed:** otherwise Whisper transcribes the vocals and its lines are
-     re-timed by the same alignment.
+   - **Transcribed:** otherwise Qwen3-ASR transcribes the vocals, and the words
+     are timed by the same alignment and grouped into lines.
 5. Writes an LRC file for you to review.
 
 Nothing is uploaded until you run `publish` on the files you've checked.
@@ -138,28 +138,25 @@ Before alignment, section markers from LRCLIB's plain lyrics (lines like
 
 ### Transcription
 
-When LRCLIB has no lyrics, Whisper (`openai/whisper-large-v3-turbo`)
-transcribes the vocal stem with segment timestamps. Its output then gets
-three fixes:
+When LRCLIB has no lyrics, Qwen3-ASR (`Qwen/Qwen3-ASR-1.7B-hf`) transcribes the
+vocal stem, detecting the language itself. Its transcript is punctuated prose
+with no timestamps, so two more steps turn it into timed lines:
 
-1. **Hallucinations.** Whisper invents text over silence ("Thank you.",
-   "Hmm."). Segments where less than 20% of the frames are voiced are
-   dropped.
-2. **Word timing.** Whisper's timestamps are coarse, so every transcribed word
-   is aligned individually with the same CTC aligner as above.
-3. **Line breaks.** Whisper's segments are sentence-like and don't follow lyric
-   lines, so the aligned words are regrouped. A new line starts:
-   - before a capitalized word, because Whisper capitalizes the first word of
-     each lyric line. "I", "I'm" and similar are excluded, and the current line
-     must already have 3 words, so names ("I'm in California") don't split it;
-   - after a word ending in `.`, `!` or `?`;
-   - wherever the vocals actually go silent between two words. Gaps between
-     aligned words alone aren't trusted: CTC marks each letter at an instant,
-     so a held note looks like a gap;
-   - after 16 words, as a fallback.
+1. **Word timing.** Every transcribed word is aligned with the same CTC aligner
+   as above, silence penalty included.
+2. **Line breaks.** The aligned words are grouped into lines. A new line starts:
+   - after a word ending in `.`, `!`, `?`, `;` or `:`;
+   - after a comma, once the line has 3 words, so a short lead-in ("Hello,
+     it's me") stays on its line;
+   - where more than 0.8s passes between two aligned words, or the vocals
+     actually go silent between them;
+   - after 12 words, as a fallback.
 
-If the transcription contains no Latin letters at all, the alignment steps are
-skipped and Whisper's own segment timestamps are used.
+   These rules were tuned against LRCLIB's line start times on the benchmark
+   songs below.
+
+Tracks whose transcript has nothing the aligner can place (no Latin letters,
+or no singing at all) are skipped with a message.
 
 ### LRC Output
 
@@ -188,12 +185,24 @@ Results vary by a few points between runs because Demucs applies a random time
 shift during separation. Most large errors come from wordless vocals ("ooh"),
 which are real singing that lyric lines can be pulled into.
 
+Transcription was compared on 13 songs (3 English, 10 French) with synced
+lyrics on LRCLIB. Word error rate is against LRCLIB's text; line-start F1 counts
+a line start as correct within 0.5s of one of LRCLIB's:
+
+| Model                    | Word error rate | Line-start F1 | Time per song |
+|--------------------------|-----------------|---------------|---------------|
+| Qwen3-ASR 1.7B           | 18.7%           | 58.0%         | 28s           |
+| Whisper large-v3-turbo   | 35.8%           | 55.5%         | 11s           |
+
+Whisper also invented subtitle credits ("Sous-titrage Société Radio-Canada")
+and once translated a French song into English; Qwen3-ASR did neither.
+
 ## Limitations
 
 - Playlists need a user login (see Setup). Spotify may still restrict new apps
   to playlists that the logged-in user owns or follows.
-- Alignment only handles Latin-script lyrics (accents are stripped). For lyrics in
-  other scripts the tool transcribes instead and keeps Whisper's coarser timestamps.
+- Alignment only handles Latin-script lyrics (accents are stripped). Tracks in
+  other scripts are skipped.
 - Digits and symbols in lyrics aren't aligned, so a line made only of them is dropped.
 - Timing is line-level only.
 

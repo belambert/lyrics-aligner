@@ -74,14 +74,16 @@ def test_trim_strays():
 
 
 def test_group_breaks_lines():
-    text = "Hello there I'm here. now in Paris Then I go later"
+    text = "Hello, it's me, I was here. now in Paris then I go later"
     words = [Line(i, i + 0.5, w) for i, w in enumerate(text.split())]
-    mask = np.ones(11 * SR // 320, dtype=bool)
-    mask[int(9.6 * 50) : 10 * 50] = False  # silence before "later"
+    words[9:] = [Line(w.start + 1, w.end + 1, w.text) for w in words[9:]]  # pause
+    mask = np.ones(14 * SR // 320, dtype=bool)
+    mask[int(12.6 * 50) : 13 * 50] = False  # silence before "later"
     assert [l.text for l in group(words, mask)] == [
-        "Hello there I'm here.",
+        "Hello, it's me",
+        "I was here.",
         "now in Paris",
-        "Then I go",
+        "then I go",
         "later",
     ]
 

@@ -11,7 +11,7 @@ from .audio import NoMatchError
 from .lrclib import LRCLib
 from .pipeline import process
 from .spotify import Spotify
-from .sync import Syncer
+from .sync import AlignError, Syncer
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -49,7 +49,7 @@ def process_cmd(
         typer.echo(f"[{i}/{len(tracks)}] {track.name}")
         try:
             typer.echo(f"  {process(track, syncer, lrclib, out, cache, force)}")
-        except NoMatchError as e:
+        except (NoMatchError, AlignError) as e:
             # one unmatched track shouldn't stop an album or playlist
             typer.echo(f"  skipped: {e}")
 
