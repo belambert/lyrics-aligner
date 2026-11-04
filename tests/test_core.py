@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from lyrics_transcriber import lrc
+from lyrics_transcriber.audio import closest
 from lyrics_transcriber.lrclib import solve_challenge
 from lyrics_transcriber.spotify import Track, parse_ref
 from lyrics_transcriber.sync import (
@@ -115,3 +116,9 @@ def test_lrc_roundtrip(tmp_path):
 
 def test_stamp_rounds_minutes():
     assert lrc.stamp(59.999) == "[01:00.00]"
+
+
+def test_closest_rejects_other_versions():
+    results = [{"duration": 250}, {"duration": None}, {"duration": 241}]
+    assert closest(results, 242.6, 2.0) == {"duration": 241}
+    assert closest(results, 230.0, 2.0) is None

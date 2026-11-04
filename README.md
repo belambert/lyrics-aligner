@@ -61,6 +61,12 @@ On a Slurm machine, submit it as a GPU job instead:
 
     sbatch --gres=gpu:1 --mem=32G --time=2:00:00 --wrap "uv run lyrics-transcriber process <ref>"
 
+Tracks with no YouTube Music song of the right length are skipped. `--videos`
+also tries regular YouTube videos for those, skipping titles that mark another
+version ("live", "cover", "karaoke" and so on). That finds more songs, but some
+matches are still a different recording of the same length, so check those
+files closely.
+
 LRC files are written to `lyrics/` and downloaded audio is cached in `.cache/audio/`.
 Each file's header records whether it was aligned or transcribed, plus the three
 lowest-scoring lines, which are the ones most worth checking. Edit the files as

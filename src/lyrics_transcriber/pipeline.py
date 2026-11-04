@@ -26,6 +26,7 @@ def process(
     out: Path,
     cache: Path,
     force: bool = False,
+    videos: bool = False,
 ) -> str:
     """Create an LRC file for the track, returning a short status message."""
     path = lrc_path(out, track)
@@ -38,7 +39,7 @@ def process(
     if record and record["instrumental"]:
         return "skipped: instrumental"
 
-    vocals = syncer.vocals(audio.download(track, cache))
+    vocals = syncer.vocals(audio.download(track, cache, videos=videos))
     lines, source = None, "transcribed"
     if record and record["plainLyrics"]:
         text = [

@@ -38,6 +38,13 @@ def process_cmd(
     force: Annotated[
         bool, typer.Option(help="Redo tracks that already have lyrics.")
     ] = False,
+    videos: Annotated[
+        bool,
+        typer.Option(
+            help="Try regular YouTube videos when YouTube Music has no match. "
+            "Finds more songs, but check the results: some are live or cover versions."
+        ),
+    ] = False,
 ):
     """Create synced lyrics for every track that LRCLIB doesn't have them for."""
     out.mkdir(parents=True, exist_ok=True)
@@ -48,7 +55,7 @@ def process_cmd(
     for i, track in enumerate(tracks, 1):
         typer.echo(f"[{i}/{len(tracks)}] {track.name}")
         try:
-            typer.echo(f"  {process(track, syncer, lrclib, out, cache, force)}")
+            typer.echo(f"  {process(track, syncer, lrclib, out, cache, force, videos)}")
         except NoMatchError as e:
             # one unmatched track shouldn't stop an album or playlist
             typer.echo(f"  skipped: {e}")
