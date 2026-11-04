@@ -25,11 +25,13 @@ Install the dependencies:
 
     uv sync
 
-Create a Spotify app at <https://developer.spotify.com/dashboard> and export its
-credentials:
+Create a Spotify app at <https://developer.spotify.com/dashboard> and put its
+credentials in a `.env` file in the project directory (it's git-ignored):
 
-    export SPOTIFY_CLIENT_ID=...
-    export SPOTIFY_CLIENT_SECRET=...
+    cp .env.example .env
+
+The tool loads `.env` from the current directory or the nearest parent that has
+one. Environment variables that are already set take precedence over the file.
 
 ## Usage
 
