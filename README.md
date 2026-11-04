@@ -188,6 +188,39 @@ Results vary by a few points between runs because Demucs applies a random time
 shift during separation. Most large errors come from wordless vocals ("ooh"),
 which are real singing that lyric lines can be pulled into.
 
+### Speed
+
+Measured on an NVIDIA GB10 (DGX Spark) with the same three songs, as the median
+of warm runs, in seconds. Alignment is used when LRCLIB has plain lyrics and
+transcription when it doesn't, so a track takes one path or the other:
+
+| Step                     | Hello (295s) | Mr. Brightside (223s) | Weird Fishes (318s) |
+|--------------------------|--------------|-----------------------|---------------------|
+| Decode (ffmpeg)          | 1.0          | 0.8                   | 1.1                 |
+| Vocal isolation (Demucs) | 7.4          | 5.7                   | 8.0                 |
+| CTC emissions            | 2.5          | 1.9                   | 2.7                 |
+| Silence mask             | 0.0          | 0.0                   | 0.0                 |
+| Viterbi                  | 1.0          | 0.6                   | 0.5                 |
+| **Total, aligned**       | **11.9**     | **9.0**               | **12.3**            |
+| Whisper                  | 6.6          | 8.3                   | 6.0                 |
+| Word alignment, grouping | 3.4          | 2.8                   | 3.4                 |
+| **Total, transcribed**   | **18.4**     | **17.5**              | **18.4**            |
+
+Loading the models once per run adds about 20s: 0.4s for Demucs, 8.5s for the
+CTC aligner and 10.9s for Whisper. Downloading a song from YouTube Music took
+about 9s, but that depends on the network.
+
+Demucs dominates, at about 1.5s per minute of audio, because it runs a large
+separation model over full-rate stereo. The CTC emissions take under 1s per
+minute. Viterbi is a Python loop over the 20ms frames, vectorized only across
+the lyric's letters, so its cost grows with song length times lyric length, but
+it still stays around a second. Whisper's time depends on how much text it
+produces, which changes between runs: it ranged from 4s to 11s on these songs.
+Word alignment inside transcription is mostly the same CTC emissions pass over
+the whole song that alignment uses. Overall, plan on roughly 10–12s per aligned
+track and 18s per transcribed track, plus the download, so a 50-track playlist
+takes about 15–25 minutes.
+
 ## Limitations
 
 - Playlists need a user login (see Setup). Spotify may still restrict new apps
