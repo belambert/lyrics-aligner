@@ -6,9 +6,9 @@ publishes them to [LRCLIB](https://lrclib.net).
 Give it a Spotify track, album or playlist and, for each track, it:
 
 1. Looks the track up on LRCLIB and skips it if synced lyrics already exist.
-2. Downloads the matching song from YouTube Music, rejecting versions whose length
-   differs from Spotify's by more than 2 seconds (a different length usually means a
-   different edit, which would shift every timestamp).
+2. Downloads the track's audio straight from Spotify with
+   [librespot](https://github.com/librespot-org/librespot), so the timings match
+   what Spotify plays exactly.
 3. Isolates the vocals with Demucs.
 4. Times the lyrics:
    - **Aligned:** if LRCLIB has plain (unsynced) lyrics, each line is timed by CTC
@@ -33,8 +33,19 @@ credentials in a `.env` file in the project directory (it's git-ignored):
 The tool loads `.env` from the current directory or the nearest parent that has
 one. Environment variables that are already set take precedence over the file.
 
-Tracks and albums work with just those credentials. Playlists need you to log
-in as a Spotify user, once:
+Downloading audio also needs a Spotify account that can play the tracks, which is
+separate from the app credentials:
+
+    SPOTIFY_USERNAME=...
+    SPOTIFY_PASSWORD=...
+
+The password is only used for the first run; the login it creates is saved in
+`~/.cache/lyrics-transcriber/` and reused afterwards. If you signed up with
+Google, Apple or Facebook, set a password in Spotify's account settings first.
+A free account works (audio comes at 160kbps instead of 320kbps, which is
+plenty for timing).
+
+Playlists also need you to log in as a Spotify user, once:
 
 1. In the Spotify dashboard, add `http://127.0.0.1:8888/callback` as a redirect
    URI for your app (or set `SPOTIFY_REDIRECT_URI` to one you've registered).
@@ -49,7 +60,7 @@ in as a Spotify user, once:
        uv run lyrics-transcriber login 'http://127.0.0.1:8888/callback?code=...'
 
 The login is saved in `~/.cache/lyrics-transcriber/` and renewed automatically.
-`uv run lyrics-transcriber logout` forgets it.
+`uv run lyrics-transcriber logout` forgets both saved logins.
 
 ## Usage
 
@@ -190,6 +201,9 @@ which are real singing that lyric lines can be pulled into.
 
 ## Limitations
 
+- Audio is downloaded with librespot, an unofficial Spotify client. That goes
+  against Spotify's terms of service, and they occasionally suspend accounts
+  for using it; a spare account is the safer choice.
 - Playlists need a user login (see Setup). Spotify may still restrict new apps
   to playlists that the logged-in user owns or follows.
 - Alignment only handles Latin-script lyrics (accents are stripped). For lyrics in

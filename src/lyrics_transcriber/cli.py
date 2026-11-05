@@ -6,8 +6,8 @@ from typing import Annotated
 import typer
 from dotenv import find_dotenv, load_dotenv
 
-from . import auth, lrc
-from .audio import NoMatchError
+from . import audio, auth, lrc
+from .audio import UnavailableError
 from .lrclib import LRCLib
 from .pipeline import process
 from .spotify import Spotify
@@ -49,8 +49,8 @@ def process_cmd(
         typer.echo(f"[{i}/{len(tracks)}] {track.name}")
         try:
             typer.echo(f"  {process(track, syncer, lrclib, out, cache, force)}")
-        except NoMatchError as e:
-            # one unmatched track shouldn't stop an album or playlist
+        except UnavailableError as e:
+            # one unplayable track shouldn't stop an album or playlist
             typer.echo(f"  skipped: {e}")
 
 
@@ -92,5 +92,8 @@ def login(
 
 @app.command()
 def logout():
-    """Forget the saved Spotify login."""
-    typer.echo("Logged out" if auth.logout() else "Not logged in")
+    """Forget the saved Spotify logins (user login and audio account)."""
+    had_user = auth.logout()
+    had_audio = audio.CREDENTIALS.exists()
+    audio.CREDENTIALS.unlink(missing_ok=True)
+    typer.echo("Logged out" if had_user or had_audio else "Not logged in")
