@@ -81,7 +81,8 @@ All of the timing work lives in `src/lyrics_transcriber/sync.py`.
 The song is decoded with ffmpeg to 44.1kHz stereo and run through Demucs
 (`htdemucs`), which splits it into vocals, drums, bass and other stems. Only the
 vocal stem is kept. It is mixed down to mono and resampled to 16kHz for the
-speech models. Removing the music matters a lot: speech models are trained on
+speech models. Demucs's random time shift (`shifts`) is turned off so that the
+same audio always gives the same stem, and so the same timings. Removing the music matters a lot: speech models are trained on
 speech, and guitars and drums otherwise look like noisy consonants.
 
 ### Finding Silence
@@ -184,8 +185,7 @@ lyrics, and comparing each line's start time with LRCLIB's:
 | The Killers - Mr. Brightside     | 46    | 0.12s        | 91%         |
 | Radiohead - Weird Fishes/Arpeggi | 30    | 0.09s        | 83%         |
 
-Results vary by a few points between runs because Demucs applies a random time
-shift during separation. Most large errors come from wordless vocals ("ooh"),
+Most large errors come from wordless vocals ("ooh"),
 which are real singing that lyric lines can be pulled into.
 
 ### Speed
