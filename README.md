@@ -203,6 +203,14 @@ which are real singing that lyric lines can be pulled into.
 
 ## Limitations
 
+- Spotify is migrating accounts, in waves, to a new DRM scheme ("PlayPlay")
+  that unofficial clients can't use. On a migrated account every download
+  fails with `Failed fetching audio key` while the login works and the
+  official app still plays. Nothing this tool can do until a client library
+  implements it ([librespot #1649](https://github.com/librespot-org/librespot/issues/1649),
+  [go-librespot #279](https://github.com/devgianlu/go-librespot/issues/279)).
+  Brand-new accounts are migrated from the start, so an older account is more
+  likely to work.
 - Audio is downloaded with librespot, an unofficial Spotify client. That goes
   against Spotify's terms of service, and they occasionally suspend accounts
   for using it; a spare account is the safer choice.
