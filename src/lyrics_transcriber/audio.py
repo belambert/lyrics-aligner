@@ -1,6 +1,5 @@
 """Download and decode track audio from Spotify."""
 
-import os
 import subprocess
 from pathlib import Path
 
@@ -74,27 +73,28 @@ def _login() -> Session:
         .set_stored_credential_file(str(CREDENTIALS))
         .build()
     )
-    user = os.environ.get("SPOTIFY_USERNAME")
-    pw = os.environ.get("SPOTIFY_PASSWORD")
 
     saved = Session.Builder(conf).stored_file()
-    if saved.login_credentials is not None:
+    if saved.login_credentials is None:
+        # missing or unreadable; do a fresh login below
+        CREDENTIALS.unlink(missing_ok=True)
+    else:
         try:
             _session = saved.create()
             return _session
         except Session.SpotifyAuthenticationException:
-            # Spotify invalidated the saved login; a password login below
-            # replaces it on disk
-            if not (user and pw):
-                raise
-
-    if not (user and pw):
-        raise RuntimeError(
-            "audio downloads need a Spotify account login (separate from the "
-            "app credentials): set SPOTIFY_USERNAME and SPOTIFY_PASSWORD in "
-            f".env. It's only needed once; the login is saved in {CREDENTIALS}"
-        )
+            # Spotify invalidated the saved login; a fresh login below replaces it
+            CREDENTIALS.unlink()
 
     CREDENTIALS.parent.mkdir(parents=True, exist_ok=True)
-    _session = Session.Builder(conf).user_pass(user, pw).create()
+    # Spotify blocks password logins from unofficial clients, so the first
+    # login is a browser approval: this prints a link, the approval lands on
+    # a local callback server, and the reusable login it yields is saved
+    print("Audio downloads need a one-time Spotify login.")
+    _session = (
+        Session.Builder(conf)
+        .oauth(lambda url: print(f"Open this link and approve access:\n\n  {url}\n"))
+        .create()
+    )
+    print(f"Logged in as {_session.username()}; the login is saved for next time.")
     return _session

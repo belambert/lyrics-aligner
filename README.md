@@ -33,17 +33,18 @@ credentials in a `.env` file in the project directory (it's git-ignored):
 The tool loads `.env` from the current directory or the nearest parent that has
 one. Environment variables that are already set take precedence over the file.
 
-Downloading audio also needs a Spotify account that can play the tracks, which is
-separate from the app credentials:
+Downloading audio logs into Spotify as your user, which needs a one-time
+browser approval: the first `process` run prints a Spotify link, you open it
+and approve, and the run carries on. The login is saved in
+`~/.cache/lyrics-transcriber/` and reused afterwards (`logout` forgets it).
+Spotify no longer accepts username/password logins from unofficial clients
+like this one, which is why the browser step exists. A free account works
+(audio comes at 160kbps instead of 320kbps, which is plenty for timing).
 
-    SPOTIFY_USERNAME=...
-    SPOTIFY_PASSWORD=...
-
-The password is only used for the first run; the login it creates is saved in
-`~/.cache/lyrics-transcriber/` and reused afterwards. If you signed up with
-Google, Apple or Facebook, set a password in Spotify's account settings first.
-A free account works (audio comes at 160kbps instead of 320kbps, which is
-plenty for timing).
+On a headless machine (a Slurm cluster, say), forward the login server's port
+for that first run (`ssh -L 5588:localhost:5588`), or log in once on your
+laptop and copy `~/.cache/lyrics-transcriber/spotify-credentials.json` to the
+same path there.
 
 Playlists also need you to log in as a Spotify user, once:
 

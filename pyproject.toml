@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "demucs>=4.0.1",
     "httpx>=0.28",
-    "librespot>=0.0.10",
+    "librespot @ git+https://github.com/kokarare1212/librespot-python@683d9e76f91ba7ae03919494dac8d899ca505651",
     "numpy>=2.0",
     "python-dotenv>=1.2.4",
     "soundfile>=0.13",
