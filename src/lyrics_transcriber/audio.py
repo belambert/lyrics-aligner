@@ -32,16 +32,15 @@ def download(track: Track, dir: Path) -> Path:
     if out.exists():
         return out
 
+    # log in outside the try: a missing password is a config error, not an
+    # unplayable track, and must not become UnavailableError below
+    session = _login()
     try:
-        stream = (
-            _login()
-            .content_feeder()
-            .load(
-                TrackId.from_base62(track.id),
-                VorbisOnlyAudioQuality(AudioQuality.VERY_HIGH),
-                False,
-                None,
-            )
+        stream = session.content_feeder().load(
+            TrackId.from_base62(track.id),
+            VorbisOnlyAudioQuality(AudioQuality.VERY_HIGH),
+            False,
+            None,
         )
     except (FeederException, RuntimeError) as e:
         # load() raises these only for availability problems: a track with no

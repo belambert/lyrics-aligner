@@ -62,3 +62,15 @@ def test_download_leaves_real_errors_alone(tmp_path, monkeypatch):
 
     with pytest.raises(OSError):
         audio.download(TRACK, tmp_path)
+
+
+def test_download_leaves_login_errors_alone(tmp_path, monkeypatch):
+    # a config error like missing credentials must surface as itself, not
+    # become UnavailableError and get skipped as an unplayable track
+    def login():
+        raise RuntimeError("no credentials")
+
+    monkeypatch.setattr(audio, "_login", login)
+
+    with pytest.raises(RuntimeError):
+        audio.download(TRACK, tmp_path)
