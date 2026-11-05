@@ -35,9 +35,11 @@ def download(track: Track, dir: Path) -> Path:
     # unplayable track, and must not become UnavailableError below
     session = _login()
     try:
+        # low quality: the AP issues keys for it on any account, and timing
+        # only needs the vocals, which end up 16kHz mono anyway
         stream = session.content_feeder().load(
             TrackId.from_base62(track.id),
-            VorbisOnlyAudioQuality(AudioQuality.VERY_HIGH),
+            VorbisOnlyAudioQuality(AudioQuality.NORMAL),
             False,
             None,
         )
@@ -96,5 +98,7 @@ def _login() -> Session:
         .oauth(lambda url: print(f"Open this link and approve access:\n\n  {url}\n"))
         .create()
     )
+    # the saved login grants ongoing access to the account, so keep it private
+    CREDENTIALS.chmod(0o600)
     print(f"Logged in as {_session.username()}; the login is saved for next time.")
     return _session

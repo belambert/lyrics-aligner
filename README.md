@@ -38,8 +38,9 @@ browser approval: the first `process` run prints a Spotify link, you open it
 and approve, and the run carries on. The login is saved in
 `~/.cache/lyrics-transcriber/` and reused afterwards (`logout` forgets it).
 Spotify no longer accepts username/password logins from unofficial clients
-like this one, which is why the browser step exists. A free account works
-(audio comes at 160kbps instead of 320kbps, which is plenty for timing).
+like this one, which is why the browser step exists. Audio is fetched at
+Spotify's low quality (96kbps): the timing only needs the vocals, which end
+up as 16kHz mono anyway, and any account is allowed to fetch it.
 
 On a headless machine (a Slurm cluster, say), forward the login server's port
 for that first run (`ssh -L 5588:localhost:5588`), or log in once on your
