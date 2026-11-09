@@ -6,9 +6,8 @@ publishes them to [LRCLIB](https://lrclib.net).
 Give it a Spotify track, album or playlist and, for each track, it:
 
 1. Looks the track up on LRCLIB and skips it if synced lyrics already exist.
-2. Downloads the matching song from YouTube Music, rejecting versions whose length
-   differs from Spotify's by more than 2 seconds (a different length usually means a
-   different edit, which would shift every timestamp).
+2. Records the exact Spotify track in real time with
+   [spt-dl](https://github.com/belambert/spt-dl), so timings match what Spotify plays.
 3. Isolates the vocals with Demucs.
 4. Times the lyrics:
    - **Aligned:** if LRCLIB has plain (unsynced) lyrics, each line is timed by CTC
@@ -21,9 +20,14 @@ Nothing is uploaded until you run `publish` on the files you've checked.
 
 ## Setup
 
-Install the dependencies:
+Install the dependencies (`spt-dl` is a private repo, so this needs SSH access to it):
 
     uv sync
+
+Recording needs macOS, the Spotify desktop app (logged in), and a loopback device:
+
+    brew install --cask blackhole-2ch
+    brew install ffmpeg switchaudio-osx
 
 Create a Spotify app at <https://developer.spotify.com/dashboard> and put its
 credentials in a `.env` file in the project directory (it's git-ignored):
@@ -57,11 +61,16 @@ Process tracks, albums or playlists (URLs, `spotify:` URIs or bare IDs):
 
     uv run lyrics-transcriber process https://open.spotify.com/album/...
 
-On a Slurm machine, submit it as a GPU job instead:
+Each uncached track takes as long as it plays, and your speakers go quiet while it
+records. Don't touch Spotify during a run. Tracks that are unavailable or get
+interrupted are skipped, and running the command again retries them.
+
+On a Slurm machine, submit it as a GPU job instead. Linux machines can't record, so
+copy the `.cache/audio/` files there first; an uncached track stops the run:
 
     sbatch --gres=gpu:1 --mem=32G --time=2:00:00 --wrap "uv run lyrics-transcriber process <ref>"
 
-LRC files are written to `lyrics/` and downloaded audio is cached in `.cache/audio/`.
+LRC files are written to `lyrics/` and recorded audio is cached in `.cache/audio/`.
 Each file's header records whether it was aligned or transcribed, plus the three
 lowest-scoring lines, which are the ones most worth checking. Edit the files as
 needed, then upload the ones you're happy with:
@@ -217,8 +226,8 @@ transcription when it doesn't, so a track takes one path or the other:
 | **Total, transcribed**   | **18.4**     | **17.5**              | **18.4**            |
 
 Loading the models once per run adds about 20s: 0.4s for Demucs, 8.5s for the
-CTC aligner and 10.9s for Whisper. Downloading a song from YouTube Music took
-about 9s, but that depends on the network.
+CTC aligner and 10.9s for Whisper. Recording a song takes as long as the song,
+unless it's already cached.
 
 Demucs dominates, at about 1.5s per minute of audio, because it runs a large
 separation model over full-rate stereo. The CTC emissions take under 1s per
@@ -228,8 +237,9 @@ it still stays around a second. Whisper's time depends on how much text it
 produces, which changes between runs: it ranged from 4s to 11s on these songs.
 Word alignment inside transcription is mostly the same CTC emissions pass over
 the whole song that alignment uses. Overall, plan on roughly 10–12s per aligned
-track and 18s per transcribed track, plus the download, so a 50-track playlist
-takes about 15–25 minutes.
+track and 18s per transcribed track, plus the recording. A 50-track playlist of
+four-minute songs takes about 8–15 minutes once recorded, and over three hours
+if none of it is cached.
 
 ## Limitations
 

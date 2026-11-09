@@ -3,7 +3,9 @@
 import re
 from pathlib import Path
 
-from . import audio, lrc
+from spt_dl import Client
+
+from . import lrc
 from .lrclib import LRCLib
 from .spotify import Track
 from .sync import AlignError, Syncer
@@ -23,6 +25,7 @@ def process(
     track: Track,
     syncer: Syncer,
     lrclib: LRCLib,
+    recorder: Client,
     out: Path,
     cache: Path,
     force: bool = False,
@@ -38,7 +41,7 @@ def process(
     if record and record["instrumental"]:
         return "skipped: instrumental"
 
-    vocals = syncer.vocals(audio.download(track, cache))
+    vocals = syncer.vocals(recorder.record(track.id, cache))
     lines, source = None, "transcribed"
     if record and record["plainLyrics"]:
         text = [

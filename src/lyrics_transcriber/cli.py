@@ -5,9 +5,9 @@ from typing import Annotated
 
 import typer
 from dotenv import find_dotenv, load_dotenv
+from spt_dl import Client, Incomplete, Unavailable
 
 from . import auth, lrc
-from .audio import NoMatchError
 from .lrclib import LRCLib
 from .pipeline import process
 from .spotify import Spotify
@@ -32,7 +32,7 @@ def process_cmd(
     out: Annotated[Path, typer.Option(help="Directory for the LRC files.")] = Path(
         "lyrics"
     ),
-    cache: Annotated[Path, typer.Option(help="Directory for downloaded audio.")] = Path(
+    cache: Annotated[Path, typer.Option(help="Directory for recorded audio.")] = Path(
         ".cache/audio"
     ),
     force: Annotated[
@@ -42,15 +42,17 @@ def process_cmd(
     """Create synced lyrics for every track that LRCLIB doesn't have them for."""
     out.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
-    spotify, lrclib, syncer = Spotify(), LRCLib(), Syncer()
+    spotify, lrclib, syncer, recorder = Spotify(), LRCLib(), Syncer(), Client()
 
     tracks = [t for ref in refs for t in spotify.tracks(ref)]
     for i, track in enumerate(tracks, 1):
         typer.echo(f"[{i}/{len(tracks)}] {track.name}")
         try:
-            typer.echo(f"  {process(track, syncer, lrclib, out, cache, force)}")
-        except (NoMatchError, AlignError) as e:
-            # one unmatched track shouldn't stop an album or playlist
+            typer.echo(
+                f"  {process(track, syncer, lrclib, recorder, out, cache, force)}"
+            )
+        except (Unavailable, Incomplete, AlignError) as e:
+            # one bad track shouldn't stop an album or playlist; rerun to retry
             typer.echo(f"  skipped: {e}")
 
 
