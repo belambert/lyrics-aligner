@@ -33,6 +33,10 @@ MAX_WORDS = 12
 COMMA_WORDS = 3  # words a line needs before a comma can end it
 PAUSE = 0.8  # seconds between aligned words that end a line
 STRAY_GAP = 1.5  # seconds between letters of one line that mark a stray
+# letters NFKD doesn't decompose into a-z
+SPELLINGS = str.maketrans(
+    {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d"}
+)
 
 
 class AlignError(ValueError):
@@ -89,9 +93,9 @@ class Syncer:
         ref = wav.mean(0)
         mean, std = ref.mean(), ref.std()
 
-        out = apply_model(
-            self.demucs, ((wav - mean) / std)[None], device=self.device, split=True
-        )
+        # Demucs shifts the input by a random offset by default, so reruns differ
+        x = ((wav - mean) / std)[None]
+        out = apply_model(self.demucs, x, device=self.device, split=True, shifts=0)
         voc = out[0, self.demucs.sources.index("vocals")].cpu() * std + mean
         return AF.resample(voc.mean(0), sr, SR).numpy()
 
@@ -220,7 +224,7 @@ def group(words: list[Line], mask: np.ndarray) -> list[Line]:
 def normalize(text: str) -> str:
     """Reduce text to the aligner's alphabet: lowercase unaccented letters and apostrophes."""
     text = unicodedata.normalize("NFKD", text.lower().replace("’", "'"))
-    return re.sub(r"[^a-z']", "", text)
+    return re.sub(r"[^a-z']", "", text.translate(SPELLINGS))
 
 
 def viterbi(

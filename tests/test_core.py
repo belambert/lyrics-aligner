@@ -54,6 +54,7 @@ def test_solve_challenge():
 
 def test_normalize():
     assert normalize("Café, don’t STOP!") == "cafedon'tstop"
+    assert normalize("Cœur, Straße") == "coeurstrasse"
 
 
 def test_viterbi_finds_token_spans():
