@@ -8,7 +8,7 @@ from spt_dl import Client
 from . import lrc
 from .lrclib import LRCLib
 from .spotify import Track
-from .sync import Syncer
+from .sync import AlignError, Syncer
 
 SECTION_RE = re.compile(
     r"^\s*[\[(](verse|chorus|bridge|intro|outro|hook|pre-chorus|refrain)\b.*[\])]\s*$",
@@ -51,8 +51,8 @@ def process(
         ]
         try:
             lines, source = syncer.align(vocals, text), "aligned"
-        except ValueError:
-            pass  # e.g. non-Latin lyrics; Whisper can still time those
+        except AlignError:
+            pass  # e.g. only symbols left once section markers are gone
     lines = lines or syncer.transcribe(vocals)
 
     lrc.write(path, track, lines, source)
