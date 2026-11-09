@@ -13,11 +13,11 @@ dependencies = [
     "numpy>=2.0",
     "python-dotenv>=1.2.4",
     "soundfile>=0.13",
+    "spt-dl",
     "torch>=2.9",
     "torchaudio>=2.9",
     "transformers>=4.57",
     "typer>=0.20",
-    "yt-dlp>=2025.10",
 ]
 
 [project.scripts]
@@ -40,6 +40,7 @@ torchaudio = [
   { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
   { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
 ]
+spt-dl = { git = "ssh://git@github.com/belambert/spt-dl.git" }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
@@ -55,7 +56,7 @@ explicit = true
 profile = "black"
 
 [[tool.mypy.overrides]]
-module = ["demucs.*", "torchaudio.*", "yt_dlp.*"]
+module = ["demucs.*", "torchaudio.*"]
 ignore_missing_imports = true
 
 [build-system]

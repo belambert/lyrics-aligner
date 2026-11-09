@@ -6,9 +6,8 @@ publishes them to [LRCLIB](https://lrclib.net).
 Give it a Spotify track, album or playlist and, for each track, it:
 
 1. Looks the track up on LRCLIB and skips it if synced lyrics already exist.
-2. Downloads the matching song from YouTube Music, rejecting versions whose length
-   differs from Spotify's by more than 2 seconds (a different length usually means a
-   different edit, which would shift every timestamp).
+2. Records the exact Spotify track in real time with
+   [spt-dl](https://github.com/belambert/spt-dl), so timings match what Spotify plays.
 3. Isolates the vocals with Demucs.
 4. Times the lyrics:
    - **Aligned:** if LRCLIB has plain (unsynced) lyrics, each line is timed by CTC
@@ -21,9 +20,14 @@ Nothing is uploaded until you run `publish` on the files you've checked.
 
 ## Setup
 
-Install the dependencies:
+Install the dependencies (`spt-dl` is a private repo, so this needs SSH access to it):
 
     uv sync
+
+Recording needs macOS, the Spotify desktop app (logged in), and a loopback device:
+
+    brew install --cask blackhole-2ch
+    brew install ffmpeg switchaudio-osx
 
 Create a Spotify app at <https://developer.spotify.com/dashboard> and put its
 credentials in a `.env` file in the project directory (it's git-ignored):
@@ -57,11 +61,16 @@ Process tracks, albums or playlists (URLs, `spotify:` URIs or bare IDs):
 
     uv run lyrics-transcriber process https://open.spotify.com/album/...
 
-On a Slurm machine, submit it as a GPU job instead:
+Each uncached track takes as long as it plays, and your speakers go quiet while it
+records. Don't touch Spotify during a run. Tracks that are unavailable or get
+interrupted are skipped, and running the command again retries them.
+
+On a Slurm machine, submit it as a GPU job instead. Linux machines can't record, so
+copy the `.cache/audio/` files there first; an uncached track stops the run:
 
     sbatch --gres=gpu:1 --mem=32G --time=2:00:00 --wrap "uv run lyrics-transcriber process <ref>"
 
-LRC files are written to `lyrics/` and downloaded audio is cached in `.cache/audio/`.
+LRC files are written to `lyrics/` and recorded audio is cached in `.cache/audio/`.
 Each file's header records whether it was aligned or transcribed, plus the three
 lowest-scoring lines, which are the ones most worth checking. Edit the files as
 needed, then upload the ones you're happy with:
