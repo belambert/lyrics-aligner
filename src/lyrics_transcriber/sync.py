@@ -28,6 +28,10 @@ MIN_VOICED = 0.2  # fraction of a Whisper segment that must be voiced
 I_RE = re.compile(r"^I(?:'\w+)?\W*$")  # "I", "I'm", "I've": capitalized mid-line
 MAX_WORDS = 16
 STRAY_GAP = 1.5  # seconds between letters of one line that mark a stray
+# letters NFKD doesn't decompose into a-z
+SPELLINGS = str.maketrans(
+    {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d"}
+)
 
 
 @dataclass
@@ -217,7 +221,7 @@ def group(words: list[Line], mask: np.ndarray) -> list[Line]:
 def normalize(text: str) -> str:
     """Reduce text to the aligner's alphabet: lowercase unaccented letters and apostrophes."""
     text = unicodedata.normalize("NFKD", text.lower().replace("’", "'"))
-    return re.sub(r"[^a-z']", "", text)
+    return re.sub(r"[^a-z']", "", text.translate(SPELLINGS))
 
 
 def viterbi(
