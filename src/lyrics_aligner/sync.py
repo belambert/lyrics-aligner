@@ -1,4 +1,4 @@
-"""Isolate vocals, then time lyric lines by forced alignment or transcription."""
+"""Isolate vocals, then time lyric lines by CTC forced alignment."""
 
 import re
 import unicodedata
@@ -11,27 +11,18 @@ import torch
 import torchaudio.functional as AF
 from demucs.apply import apply_model
 from demucs.pretrained import get_model
-from transformers import (
-    AutoModelForCTC,
-    AutoModelForMultimodalLM,
-    AutoProcessor,
-    AutoTokenizer,
-)
+from transformers import AutoModelForCTC, AutoTokenizer
 
 from . import audio
 
 SR = 16_000
 ALIGN_MODEL = "MahmoudAshraf/mms-300m-1130-forced-aligner"
-ASR_MODEL = "Qwen/Qwen3-ASR-1.7B-hf"
 WINDOW, CONTEXT = 30 * SR, 2 * SR  # chunking for the CTC model
 FRAME = 320  # samples per CTC frame (20ms)
 
 SILENCE_DB = 40  # below the vocal stem's typical loudness
 SILENCE_PENALTY = 10.0  # log-prob cost of a letter during silence
 PAD = SR // 4  # samples of voiced padding around loud frames
-MAX_WORDS = 12
-COMMA_WORDS = 3  # words a line needs before a comma can end it
-PAUSE = 0.8  # seconds between aligned words that end a line
 STRAY_GAP = 1.5  # seconds between letters of one line that mark a stray
 # letters NFKD doesn't decompose into a-z
 SPELLINGS = str.maketrans(
@@ -74,16 +65,6 @@ class Syncer:
     @cached_property
     def ctc(self):
         return AutoModelForCTC.from_pretrained(ALIGN_MODEL).to(self.device).eval()
-
-    @cached_property
-    def proc(self):
-        return AutoProcessor.from_pretrained(ASR_MODEL)
-
-    @cached_property
-    def asr(self):
-        dtype = torch.float32 if self.device == "cpu" else torch.bfloat16
-        model = AutoModelForMultimodalLM.from_pretrained(ASR_MODEL, dtype=dtype)
-        return model.to(self.device).eval()
 
     @torch.inference_mode()
     def vocals(self, path: Path) -> np.ndarray:
@@ -130,21 +111,6 @@ class Syncer:
             if f
         ]
 
-    def transcribe(self, vocals: np.ndarray) -> list[Line]:
-        """Transcribe the vocals, then time the words and split them into lines."""
-        # the transcript is untimed prose, so each word is aligned and regrouped
-        words = self.align(vocals, self.recognize(vocals).split())
-        return group(words, voiced(vocals, len(vocals) // FRAME))
-
-    @torch.inference_mode()
-    def recognize(self, vocals: np.ndarray) -> str:
-        """Return Qwen3-ASR's transcript of the vocals, detecting the language."""
-        inputs = self.proc.apply_transcription_request(audio=vocals)
-        inputs = inputs.to(self.device, self.asr.dtype)
-        ids = self.asr.generate(**inputs, max_new_tokens=4096, do_sample=False)
-        new = ids[:, inputs["input_ids"].shape[1] :]
-        return self.proc.decode(new, return_format="transcription_only")[0]
-
     @torch.inference_mode()
     def emissions(self, vocals: np.ndarray) -> np.ndarray:
         """Return CTC log-probs (frames x vocab), computed in overlapping windows."""
@@ -188,37 +154,6 @@ def trim_strays(spans: list[tuple]) -> list[tuple]:
     while len(spans) > 1 and spans[-1][0] - spans[-2][1] > gap:
         spans = spans[:-1]
     return spans
-
-
-def group(words: list[Line], mask: np.ndarray) -> list[Line]:
-    """Join aligned words into lines, given the voiced-frame mask.
-
-    The transcript is punctuated prose, so lines end at sentence punctuation,
-    commas, and pauses. Rules were tuned against LRCLIB's line starts.
-    """
-    frame = lambda t: int(t * SR / FRAME)
-    lines = [[words[0]]] if words else []
-    for prev, w in zip(words, words[1:]):
-        cur = lines[-1]
-        # a short lead-in ("Hello, it's me") stays on its line
-        comma = prev.text[-1] == "," and len(cur) >= COMMA_WORDS
-        pause = w.start - prev.end > PAUSE
-        silent = not mask[frame(prev.end) : frame(w.start)].all()
-        end = prev.text[-1] in ".!?;:" or len(cur) >= MAX_WORDS
-        if comma or pause or silent or end:
-            lines.append([w])
-        else:
-            cur.append(w)
-
-    return [
-        Line(
-            ws[0].start,
-            ws[-1].end,
-            " ".join(w.text for w in ws).strip(" ,"),
-            float(np.mean([w.score for w in ws])),
-        )
-        for ws in lines
-    ]
 
 
 def normalize(text: str) -> str:

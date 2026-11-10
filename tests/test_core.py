@@ -3,18 +3,10 @@ import hashlib
 import numpy as np
 import pytest
 
-from lyrics_transcriber import lrc
-from lyrics_transcriber.lrclib import solve_challenge
-from lyrics_transcriber.spotify import Track, parse_ref
-from lyrics_transcriber.sync import (
-    SR,
-    Line,
-    group,
-    normalize,
-    trim_strays,
-    viterbi,
-    voiced,
-)
+from lyrics_aligner import lrc
+from lyrics_aligner.lrclib import solve_challenge
+from lyrics_aligner.spotify import Track, parse_ref
+from lyrics_aligner.sync import SR, Line, normalize, trim_strays, viterbi, voiced
 
 TRACK = Track("abc", "Song", "Artist", "Album", 201.5)
 
@@ -74,21 +66,6 @@ def test_trim_strays():
     assert trim_strays(pause) == pause
 
 
-def test_group_breaks_lines():
-    text = "Hello, it's me, I was here. now in Paris then I go later"
-    words = [Line(i, i + 0.5, w) for i, w in enumerate(text.split())]
-    words[9:] = [Line(w.start + 1, w.end + 1, w.text) for w in words[9:]]  # pause
-    mask = np.ones(14 * SR // 320, dtype=bool)
-    mask[int(12.6 * 50) : 13 * 50] = False  # silence before "later"
-    assert [l.text for l in group(words, mask)] == [
-        "Hello, it's me",
-        "I was here.",
-        "now in Paris",
-        "then I go",
-        "later",
-    ]
-
-
 def test_voiced_ignores_bleed():
     loud, quiet = np.ones(SR), np.full(SR, 1e-3)  # 0dB vs -60dB
     mask = voiced(np.r_[quiet, loud, quiet], 3 * SR // 320)
@@ -102,7 +79,7 @@ def test_lrc_roundtrip(tmp_path):
         Line(12.0, 14.0, "after gap"),
     ]
     path = tmp_path / "x.lrc"
-    lrc.write(path, TRACK, lines, "aligned")
+    lrc.write(path, TRACK, lines)
 
     track, plain, synced = lrc.read(path)
     assert track == TRACK

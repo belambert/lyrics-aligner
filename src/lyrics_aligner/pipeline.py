@@ -8,7 +8,7 @@ from spt_dl import Client
 from . import lrc
 from .lrclib import LRCLib
 from .spotify import Track
-from .sync import AlignError, Syncer
+from .sync import Syncer
 
 SECTION_RE = re.compile(
     r"^\s*[\[(](verse|chorus|bridge|intro|outro|hook|pre-chorus|refrain)\b.*[\])]\s*$",
@@ -40,20 +40,14 @@ def process(
         return "skipped: LRCLIB already has synced lyrics"
     if record and record["instrumental"]:
         return "skipped: instrumental"
+    if not record or not record["plainLyrics"]:
+        return "skipped: LRCLIB has no plain lyrics to align"
 
+    text = [
+        l
+        for l in record["plainLyrics"].splitlines()
+        if l.strip() and not SECTION_RE.match(l)
+    ]
     vocals = syncer.vocals(recorder.record(track.id, cache))
-    lines, source = None, "transcribed"
-    if record and record["plainLyrics"]:
-        text = [
-            l
-            for l in record["plainLyrics"].splitlines()
-            if l.strip() and not SECTION_RE.match(l)
-        ]
-        try:
-            lines, source = syncer.align(vocals, text), "aligned"
-        except AlignError:
-            pass  # e.g. only symbols left once section markers are gone
-    lines = lines or syncer.transcribe(vocals)
-
-    lrc.write(path, track, lines, source)
-    return f"{source}: {path}"
+    lrc.write(path, track, syncer.align(vocals, text))
+    return f"aligned: {path}"
