@@ -12,8 +12,8 @@ from .spotify import Track
 API = "https://lrclib.net/api"
 RETRIES = 6  # for rate limits and transient server errors
 USER_AGENT = (
-    f"lyrics-transcriber v{version('lyrics-transcriber')} "
-    "(https://github.com/belambert/lyrics-transcriber)"
+    f"lyrics-aligner v{version('lyrics-aligner')} "
+    "(https://github.com/belambert/lyrics-aligner)"
 )
 
 

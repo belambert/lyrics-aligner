@@ -12,7 +12,7 @@ import httpx
 ACCOUNTS = "https://accounts.spotify.com"
 SCOPES = "playlist-read-private playlist-read-collaborative"
 DEFAULT_REDIRECT = "http://127.0.0.1:8888/callback"
-STATE_DIR = Path.home() / ".cache" / "lyrics-transcriber"
+STATE_DIR = Path.home() / ".cache" / "lyrics-aligner"
 TOKEN_FILE = STATE_DIR / "spotify-token.json"
 PENDING_FILE = STATE_DIR / "spotify-login-state"
 

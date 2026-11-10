@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from lyrics_transcriber import spotify
+from lyrics_aligner import spotify
 
 
 def fake_spotify(monkeypatch, handler) -> spotify.Spotify:

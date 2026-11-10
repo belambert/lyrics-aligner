@@ -1,7 +1,7 @@
 [project]
-name = "lyrics-transcriber"
+name = "lyrics-aligner"
 version = "0.1.0"
-description = "Create time-synced lyrics for Spotify tracks and publish them to LRCLIB."
+description = "Align lyrics to Spotify tracks and publish the synced lyrics to LRCLIB."
 readme = "README.md"
 authors = [
     { name = "Ben Lambert", email = "blambert@gmail.com" }
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-lyrics-transcriber = "lyrics_transcriber.cli:app"
+lyrics-aligner = "lyrics_aligner.cli:app"
 
 [dependency-groups]
 dev = [

@@ -27,15 +27,15 @@ def synced(lines: list[Line]) -> str:
     return "\n".join(out)
 
 
-def write(path: Path, track: Track, lines: list[Line], source: str) -> None:
-    """Write an LRC file whose header holds the track metadata and how it was made."""
+def write(path: Path, track: Track, lines: list[Line]) -> None:
+    """Write an LRC file whose header holds the track metadata and review notes."""
     header = [
         f"[id:{track.id}]",
         f"[ti:{track.title}]",
         f"[ar:{track.artist}]",
         f"[al:{track.album}]",
         f"[length:{track.duration:.2f}]",
-        f"[re:lyrics-transcriber ({source})]",
+        "[re:lyrics-aligner]",
     ]
     # scores are for review only; LRC readers ignore unknown tags
     worst = sorted(lines, key=lambda l: l.score)[:3]

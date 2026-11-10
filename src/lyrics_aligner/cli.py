@@ -18,7 +18,7 @@ app = typer.Typer(no_args_is_help=True)
 
 @app.callback()
 def main():
-    """Create time-synced lyrics for Spotify tracks and publish them to LRCLIB."""
+    """Align lyrics to Spotify tracks and publish the synced lyrics to LRCLIB."""
     # credentials can live in a .env file; variables already set take precedence
     load_dotenv(find_dotenv(usecwd=True))
 
@@ -39,7 +39,7 @@ def process_cmd(
         bool, typer.Option(help="Redo tracks that already have lyrics.")
     ] = False,
 ):
-    """Create synced lyrics for every track that LRCLIB doesn't have them for."""
+    """Align LRCLIB's plain lyrics for every track that lacks synced lyrics."""
     out.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     spotify, lrclib, syncer, recorder = Spotify(), LRCLib(), Syncer(), Client()
@@ -86,7 +86,7 @@ def login(
     """
     if url is None:
         typer.echo(f"Open this link and approve access:\n\n  {auth.login_url()}\n")
-        typer.echo("Then run:  lyrics-transcriber login '<address you landed on>'")
+        typer.echo("Then run:  lyrics-aligner login '<address you landed on>'")
         return
     auth.finish_login(url)
     typer.echo(f"Logged in as {Spotify().me()['display_name']}")
