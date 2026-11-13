@@ -30,6 +30,13 @@ dev = [
     "mypy>=1.18",
     "pytest>=8.4",
 ]
+bench = [
+    "espeakng-loader>=0.2",
+    "num2words>=0.5",
+    "phonemizer>=3.3",
+    "pyarrow>=21.0",
+    "stable-ts>=2.19",
+]
 
 [tool.uv.sources]
 torch = [

@@ -197,6 +197,45 @@ it still stays around a second. Overall, plan on roughly 10–12s per track, plu
 the recording. A 50-track playlist of four-minute songs takes about 8–10 minutes
 once recorded, and over three hours if none of it is cached.
 
+## Benchmark
+
+`bench/bench.py` compares alignment methods on
+[LRC-Bench Audio](https://huggingface.co/datasets/blambert/lrc-bench-audio), 55
+tracks (44 French, 10 English, 1 Spanish) whose LRCLIB timings were checked by
+ear. A line counts as a hit when its predicted start is between 0.1s early and
+0.5s late. Install the extra dependencies, then run systems by name (or `all`)
+and print the table:
+
+    uv sync --group bench
+    uv run python bench/bench.py run mms phoneme-ctc
+    uv run python bench/bench.py report
+
+Vocal stems and predictions are cached in `.cache/bench/`. On a Slurm machine:
+
+    sbatch --gres=gpu:1 --mem=32G --time=3:00:00 --wrap "uv run python bench/bench.py run all"
+
+| System              | Method                                                 | In window | Median \|d\| | Mean \|d\| |
+|---------------------|--------------------------------------------------------|-----------|--------------|------------|
+| mms                 | Current pipeline                                       | 75.6%     | 0.16s        | 0.84s      |
+| mms-mix             | No vocal separation                                    | 72.5%     | 0.17s        | 1.34s      |
+| mms-htdemucs-ft     | Fine-tuned Demucs separation                           | 75.2%     | 0.16s        | 0.90s      |
+| mms-no-mask         | No silence penalty                                     | 74.8%     | 0.16s        | 1.18s      |
+| mms-no-trim         | No stray-letter trimming                               | 75.5%     | 0.16s        | 0.85s      |
+| mms-numbers         | Digits spelled out                                     | 75.6%     | 0.16s        | 0.84s      |
+| mms-star            | Wildcard token between lines                           | 76.0%     | 0.16s        | 0.79s      |
+| lang-ctc            | Per-language wav2vec2 letters, accents kept            | 75.9%     | 0.16s        | 0.48s      |
+| phoneme-ctc         | wav2vec2 phonemes, lyrics phonemized with espeak       | 80.5%     | 0.14s        | 0.37s      |
+| phoneme-star        | Phonemes plus wildcard token                           | 81.2%     | 0.15s        | 0.37s      |
+| phoneme-htdemucs-ft | Phonemes on fine-tuned Demucs separation               | 80.6%     | 0.14s        | 0.38s      |
+| whisper             | Whisper large-v3 attention alignment (stable-ts)       | 41.2%     | 0.28s        | 2.18s      |
+
+All systems predict 99.9% of lines or more. Phoneme alignment is the clear
+winner in every language (English goes from 70% to 81%), and it cuts lines
+more than 2s off from 7.2% to 1.9%. Whisper finds the right region but places
+half the lines too early. The wildcard token's penalty (3) was picked on one
+track of this set, so its small gain may be optimistic. Only 6 lines contain
+digits, so spelling them out barely matters here.
+
 ## Limitations
 
 - Tracks need plain lyrics on LRCLIB; ones without are skipped.
@@ -210,4 +249,4 @@ once recorded, and over three hours if none of it is cached.
 ## Development
 
     uv run pytest
-    uv run black src tests && uv run isort src tests
+    uv run black src tests bench && uv run isort src tests bench
