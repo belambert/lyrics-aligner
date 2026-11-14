@@ -12,14 +12,21 @@ def track(*starts: float) -> Track:
 
 
 def test_score() -> None:
-    tracks = {"t": track(10, 20, 30, 40)}
-    # early by 0.05 (hit), late by 0.4 (hit), early by 0.2 (miss), untimed
-    s = alignments.score(tracks, {"t": [(9.95, 11), (20.4, 21), (29.8, 31), None]})
-    assert s.lines == 4
-    assert s.in_window == 0.5
-    assert s.predicted == 0.75
-    assert s.median == pytest.approx(0.2)
-    assert s.mean == pytest.approx((0.05 + 0.4 + 0.2) / 3)
+    tracks = {"t": track(10, 20, 30, 40, 50)}
+    # off by 0.05, 0.4, 0.7 and 6; the last line is untimed
+    spans: list[alignments.Span | None] = [
+        (9.95, 11),
+        (20.4, 21),
+        (29.3, 31),
+        (46, 47),
+        None,
+    ]
+    s = alignments.score(tracks, {"t": spans})
+    assert s.lines == 5
+    assert s.predicted == 0.8
+    assert s.off == pytest.approx({0.2: 0.8, 0.5: 0.6, 1.0: 0.4, 5.0: 0.4})
+    assert s.median == pytest.approx(0.55)
+    assert s.mean == pytest.approx((0.05 + 0.4 + 0.7 + 6) / 4)
 
 
 def test_save_and_load(tmp_path: Path) -> None:

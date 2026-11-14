@@ -55,12 +55,11 @@ lyrics), replacing any earlier run with the same name.
 
 ### Score
 
-The benchmark's metric: for each line, *d* = predicted start − reference start.
+For each line, |*d*| is how far the predicted start is from the reference start, early
+or late.
 
-- **In window** (the main number): the share of all reference lines with
-  −0.1s ≤ *d* ≤ +0.5s. Untimed lines count as misses. The window is lopsided
-  because the reference times are display times, which sit slightly ahead of the
-  singing.
+- **Off by >0.2s, >0.5s, >1s and >5s:** the share of all reference lines whose
+  |*d*| exceeds each threshold. Untimed lines count as off at every threshold.
 - **Predicted:** the share of lines that were timed at all.
 - **Median and mean |*d*|:** over timed lines.
 
@@ -79,7 +78,7 @@ dataset downloads, so it takes a while to start.
 
 To check an alignment, pick it from the timing menu (or press `t`). The highlight
 then follows its timings instead of the reference, and each line shows its error
-*d*, green inside the scoring window and red outside it. New runs appear when you
+*d*, green within 0.2s of the reference and red otherwise. New runs appear when you
 open a track, without restarting the player.
 
 The recordings are copyrighted and for private research use, so the player only

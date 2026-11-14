@@ -102,7 +102,7 @@ const audio = $("audio"), lyricsEl = $("#lyrics"), listEl = $("#tracks");
 let tracks = [], track = null, lineEls = [], cur = -2, manualScrollUntil = 0;
 let source = "original", timing = "reference";  // kept across tracks when they have them
 let spans = [];  // each line's {start, end} under the chosen timing, or null if untimed
-const EARLY = 0.1, LATE = 0.5;  // the benchmark's window around the reference start
+const CLOSE = 0.2;  // seconds off the reference start that still counts as a hit
 
 const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
 const getJSON = url => fetch(url).then(r => r.json());
@@ -161,7 +161,7 @@ function setTiming(name) {
     if (name !== "reference") {
       const p = spans[i], d = p && p.start - l.start;
       el.children[1].textContent = p ? `${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(2)}s` : "untimed";
-      el.children[1].classList.add(p && -EARLY <= d && d <= LATE ? "hit" : "miss");
+      el.children[1].classList.add(p && Math.abs(d) <= CLOSE ? "hit" : "miss");
       el.children[1].title = p ? `predicted ${fmt(p.start)}` : "no letters to align";
     }
     el.onclick = () => { audio.currentTime = (spans[i] ?? l).start; audio.play(); };
