@@ -59,6 +59,13 @@
   }
   .time { font: 12px ui-monospace, monospace; color: var(--muted); }
   .gap { height: 18px; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button {
+    font: inherit; font-size: 13px; padding: 5px 10px; border: 0; cursor: pointer;
+    background: var(--bg); color: var(--fg);
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.sel { background: var(--accent); color: #fff; }
   .help { font-size: 12px; color: var(--muted); margin-top: 8px; }
 </style>
 </head>
@@ -73,11 +80,12 @@
     <div id="artists"></div>
     <div class="controls">
       <audio controls preload="auto"></audio>
+      <div id="sources" class="seg" title="Audio source"></div>
       <select id="rate" title="Playback speed">
         <option>0.5</option><option>0.75</option><option selected>1</option>
       </select>
     </div>
-    <div class="help">Click a line to jump to it · space play/pause · ←/→ 5s · ↑/↓ previous/next line</div>
+    <div class="help">Click a line to jump to it · space play/pause · ←/→ 5s · ↑/↓ previous/next line · s next source</div>
   </header>
   <div id="lyrics"></div>
 </main>
@@ -85,6 +93,7 @@
 const $ = s => document.querySelector(s);
 const audio = $("audio"), lyricsEl = $("#lyrics"), listEl = $("#tracks");
 let tracks = [], track = null, lineEls = [], cur = -2, manualScrollUntil = 0;
+let source = "original";  // kept across tracks when they have it
 
 const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
 const getJSON = url => fetch(url).then(r => r.json());
@@ -118,8 +127,7 @@ async function select(id) {
   $("#title").textContent = track.title;
   $("#artists").textContent = track.artists.join(", ");
   document.title = `${track.title} · Lyrics Player`;
-  audio.src = `audio/${id}.flac`;
-  audio.playbackRate = +$("#rate").value;
+  setSource(track.sources.includes(source) ? source : "original", false);
 
   // a spacer marks each instrumental gap, where the previous line ends before the next starts
   const els = [];
@@ -139,6 +147,23 @@ async function select(id) {
   cur = -2;
   for (const li of listEl.children) li.classList.toggle("sel", li.dataset.id === id);
   listEl.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+}
+
+// switching sources mid-song keeps the position and play state
+function setSource(s, keep = true) {
+  const t = audio.currentTime, playing = keep && !audio.paused;
+  source = s;
+  audio.src = `audio/${s}/${track.id}.flac`;
+  audio.defaultPlaybackRate = audio.playbackRate = +$("#rate").value;
+  if (keep) {
+    audio.addEventListener("loadedmetadata", () => { audio.currentTime = t; if (playing) audio.play(); }, { once: true });
+  }
+  $("#sources").replaceChildren(...track.sources.map(name => {
+    const b = Object.assign(document.createElement("button"), { textContent: name });
+    b.classList.toggle("sel", name === s);
+    b.onclick = () => name !== source && setSource(name);
+    return b;
+  }));
 }
 
 // index of the line being sung at time t, or -1 between lines
@@ -175,7 +200,7 @@ function step(dir) {
 }
 
 $("#filter").oninput = renderList;
-$("#rate").onchange = e => { audio.playbackRate = +e.target.value; };
+$("#rate").onchange = e => { audio.defaultPlaybackRate = audio.playbackRate = +e.target.value; };
 for (const ev of ["wheel", "touchmove"]) lyricsEl.addEventListener(ev, () => { manualScrollUntil = Date.now() + 3000; });
 
 document.addEventListener("keydown", e => {
@@ -186,6 +211,10 @@ document.addEventListener("keydown", e => {
     ArrowRight: () => { audio.currentTime += 5; },
     ArrowUp: () => step(-1),
     ArrowDown: () => step(1),
+    s: () => {
+      const ss = track.sources;
+      if (ss.length > 1) setSource(ss[(ss.indexOf(source) + 1) % ss.length]);
+    },
   };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
 });
