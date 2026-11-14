@@ -1,42 +1,36 @@
-import io
 from pathlib import Path
 
-import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-import soundfile as sf
 
 from lyrics_aligner.dataset import Dataset
 
-SR = 48_000
-
-
-def flac(wav: np.ndarray) -> bytes:
-    buf = io.BytesIO()
-    sf.write(buf, wav, SR, format="FLAC")
-    return buf.getvalue()
-
-
-WAV = np.random.default_rng(0).uniform(-0.5, 0.5, (SR // 10, 2))
-AUDIO = flac(WAV)
+AUDIO = {"original": bytes(range(256)) * 4, "vocals": b"just the vocals"}
 
 
 @pytest.fixture
 def ds(tmp_path: Path) -> Dataset:
-    (tmp_path / "data").mkdir()
-    rows = [
-        {
-            "spotify_track_id": id,
-            "title": f"Song {id}",
-            "artists": ["Someone"],
-            "duration_ms": 61500,
-            "lines": [{"start": 1.0, "end": 2.5, "text": "hello"}],
-            "audio": {"bytes": AUDIO, "path": None},
-        }
-        for id in ["a1", "b2"]
-    ]
-    pq.write_table(
-        pa.Table.from_pylist(rows), tmp_path / "data/train-00000-of-00001.parquet"
+    """A two-track dataset with an original and a vocals source."""
+    for source, audio in AUDIO.items():
+        rows = [
+            {
+                "spotify_track_id": id,
+                "title": f"Song {id}",
+                "artists": ["Someone"],
+                "duration_ms": 61500,
+                "lines": [{"start": 1.0, "end": 2.5, "text": "hello"}],
+                "audio": {"bytes": audio + id.encode(), "path": None},
+            }
+            for id in ["a1", "b2"]
+        ]
+        (tmp_path / source / "data").mkdir(parents=True)
+        pq.write_table(
+            pa.Table.from_pylist(rows), tmp_path / source / "data/train-0.parquet"
+        )
+
+    return Dataset(
+        cache=tmp_path / "cache",
+        sources={"original": "user/original", "vocals": "user/vocals"},
+        download=lambda repo: tmp_path / repo.removeprefix("user/"),
     )
-    return Dataset(tmp_path, cache=tmp_path / "cache")

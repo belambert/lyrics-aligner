@@ -1,20 +1,15 @@
 [project]
 name = "lyrics-aligner"
 version = "0.1.0"
-description = "Align lyrics to Spotify tracks and publish the synced lyrics to LRCLIB."
+description = "Experiments with lyrics-to-audio forced alignment on LRC-Bench Audio."
 readme = "README.md"
 authors = [
     { name = "Ben Lambert", email = "blambert@gmail.com" }
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "demucs>=4.0.1",
     "huggingface-hub>=2.4.0",
-    "numpy>=2.0",
     "pyarrow>=26.0.1",
-    "soundfile>=0.13",
-    "torch>=2.9",
-    "torchaudio>=2.9",
     "typer>=0.29.1",
 ]
 
@@ -29,31 +24,11 @@ dev = [
     "pytest>=8.4",
 ]
 
-[tool.uv.sources]
-torch = [
-  { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
-  { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
-]
-torchaudio = [
-  { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
-  { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
-]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[[tool.uv.index]]
-name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu130"
-explicit = true
-
 [tool.isort]
 profile = "black"
 
 [[tool.mypy.overrides]]
-module = ["demucs.*", "pyarrow.*", "soundfile.*"]
+module = ["pyarrow.*"]
 ignore_missing_imports = true
 
 [build-system]

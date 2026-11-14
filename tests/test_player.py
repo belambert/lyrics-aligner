@@ -18,13 +18,6 @@ def url(ds: Dataset) -> Iterator[str]:
     srv.shutdown()
 
 
-def test_dataset(ds: Dataset) -> None:
-    t = ds.tracks["b2"]
-    assert t.duration == 61.5
-    assert t.lines[0].text == "hello"
-    assert ds.audio_path("b2").read_bytes() == AUDIO
-
-
 @pytest.mark.parametrize(
     "header, want",
     [
@@ -53,28 +46,25 @@ def test_api(url: str) -> None:
 
     track = json.load(urllib.request.urlopen(f"{url}/api/tracks/a1"))
     assert track["lines"] == [{"start": 1.0, "end": 2.5, "text": "hello"}]
-    assert track["sources"] == ["original"]
+    assert track["sources"] == ["original", "vocals"]
     assert b"<audio" in urllib.request.urlopen(url).read()
 
 
 def test_audio_range(url: str) -> None:
+    want = AUDIO["original"] + b"a1"
     req = urllib.request.Request(
         f"{url}/audio/original/a1.flac", headers={"Range": "bytes=10-19"}
     )
     with urllib.request.urlopen(req) as r:
         assert r.status == 206
-        assert r.headers["Content-Range"] == f"bytes 10-19/{len(AUDIO)}"
-        assert r.read() == AUDIO[10:20]
-    assert urllib.request.urlopen(f"{url}/audio/original/a1.flac").read() == AUDIO
+        assert r.headers["Content-Range"] == f"bytes 10-19/{len(want)}"
+        assert r.read() == want[10:20]
+    assert urllib.request.urlopen(f"{url}/audio/original/a1.flac").read() == want
 
 
-def test_other_source(ds: Dataset, url: str) -> None:
-    ds.path("a1", "fake").parent.mkdir(parents=True)
-    ds.path("a1", "fake").write_bytes(b"vocals")
-
-    track = json.load(urllib.request.urlopen(f"{url}/api/tracks/a1"))
-    assert track["sources"] == ["original", "fake"]
-    assert urllib.request.urlopen(f"{url}/audio/fake/a1.flac").read() == b"vocals"
+def test_other_source(url: str) -> None:
+    audio = urllib.request.urlopen(f"{url}/audio/vocals/a1.flac").read()
+    assert audio == AUDIO["vocals"] + b"a1"
 
 
 @pytest.mark.parametrize(
