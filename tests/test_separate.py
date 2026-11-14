@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import soundfile as sf
@@ -38,3 +40,16 @@ def test_skips_done_tracks(ds: Dataset) -> None:
     assert list(separate.separate(ds, "fake", ["a1"], "cpu", force=True)) == [
         ("a1", ds.path("a1", "fake"))
     ]
+
+
+def test_vocals_model() -> None:
+    sources = ["drums", "vocals"]
+    specialists = SimpleNamespace(
+        sources=sources, models=["d", "v"], weights=[[1, 0], [0, 1]]
+    )
+    assert separate.vocals_model(specialists) == "v"
+
+    mixed = SimpleNamespace(
+        sources=sources, models=["a", "b"], weights=[[1, 1], [1, 1]]
+    )
+    assert separate.vocals_model(mixed) is mixed

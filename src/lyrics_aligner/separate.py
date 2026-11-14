@@ -7,7 +7,7 @@ from typing import Protocol
 import numpy as np
 import soundfile as sf
 import torch
-from demucs.apply import apply_model
+from demucs.apply import BagOfModels, apply_model
 from demucs.audio import convert_audio
 from demucs.pretrained import get_model
 
@@ -24,7 +24,7 @@ class Demucs:
     """A pretrained Demucs model, keeping only its vocal stem."""
 
     def __init__(self, name: str, device: str) -> None:
-        self.model = get_model(name).to(device).eval()
+        self.model = vocals_model(get_model(name)).to(device).eval()
         self.device = device
 
     @torch.inference_mode()
@@ -39,6 +39,17 @@ class Demucs:
         out = apply_model(m, ((x - mean) / std)[None], device=self.device, shifts=0)
         voc = out[0, m.sources.index("vocals")].cpu() * std + mean
         return voc.T.numpy(), m.samplerate
+
+
+def vocals_model(bag: BagOfModels) -> torch.nn.Module:
+    """Return the one model in `bag` its vocals come from, or the whole bag if they're mixed.
+
+    Fine-tuned bags like `htdemucs_ft` hold one specialist per stem, so running
+    only the vocals specialist gives the same vocals in a fraction of the time.
+    """
+    v = bag.sources.index("vocals")
+    used = [m for m, w in zip(bag.models, bag.weights) if w[v]]
+    return used[0] if len(used) == 1 else bag
 
 
 # each method's name is also the source its output is stored under

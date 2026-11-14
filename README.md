@@ -24,10 +24,10 @@ Tracks that are already done are skipped; `--force` redoes them. It runs on the 
 when there is one (CUDA or Apple's MPS), or pick one with `--device`. Output is
 deterministic, so stems can always be remade instead of shared.
 
-| Method        | Model                                  | Per track, M4 Pro (MPS) |
-|---------------|----------------------------------------|-------------------------|
-| `htdemucs`    | Hybrid Transformer Demucs              | ~7s                     |
-| `htdemucs_ft` | Fine-tuned per stem; slower, cleaner   | ~27s                    |
+| Method        | Model                                              | Per track, M4 Pro (MPS) |
+|---------------|----------------------------------------------------|-------------------------|
+| `htdemucs`    | Hybrid Transformer Demucs                          | ~7s                     |
+| `htdemucs_ft` | One fine-tuned copy per stem; only vocals' is run  | ~7s                     |
 
 ### Playing
 
