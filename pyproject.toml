@@ -7,7 +7,14 @@ authors = [
     { name = "Ben Lambert", email = "blambert@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "huggingface-hub>=2.4.0",
+    "pyarrow>=26.0.1",
+    "typer>=0.29.1",
+]
+
+[project.scripts]
+lyrics-aligner = "lyrics_aligner.cli:app"
 
 [dependency-groups]
 dev = [
@@ -19,6 +26,10 @@ dev = [
 
 [tool.isort]
 profile = "black"
+
+[[tool.mypy.overrides]]
+module = ["pyarrow.*"]
+ignore_missing_imports = true
 
 [build-system]
 requires = ["uv_build>=0.9,<0.13"]

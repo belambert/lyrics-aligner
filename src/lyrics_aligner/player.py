@@ -1,0 +1,112 @@
+"""Serve a web player that shows a track's lyrics in sync with its audio."""
+
+import json
+import re
+from dataclasses import asdict
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from typing import Any
+
+from lyrics_aligner.dataset import Dataset
+
+PAGE = files("lyrics_aligner") / "player.html"
+CHUNK = 1 << 16
+
+
+def make_server(
+    ds: Dataset, host: str = "127.0.0.1", port: int = 8000
+) -> ThreadingHTTPServer:
+    """Build a server for the player; call `serve_forever()` to run it."""
+
+    class Bound(Handler):
+        dataset = ds
+
+    return ThreadingHTTPServer((host, port), Bound)
+
+
+class Handler(BaseHTTPRequestHandler):
+    dataset: Dataset
+
+    def do_GET(self) -> None:
+        tracks = self.dataset.tracks
+        path = self.path.split("?")[0]
+
+        if path == "/":
+            self._send(PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/api/tracks":
+            summary = [
+                {
+                    "id": t.id,
+                    "title": t.title,
+                    "artists": t.artists,
+                    "duration": t.duration,
+                }
+                for t in tracks.values()
+            ]
+            self._json(summary)
+        elif (m := re.fullmatch(r"/api/tracks/(\w+)", path)) and m[1] in tracks:
+            self._json(asdict(tracks[m[1]]))
+        elif (m := re.fullmatch(r"/audio/(\w+)\.flac", path)) and m[1] in tracks:
+            self._audio(m[1])
+        else:
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _audio(self, id: str) -> None:
+        path = self.dataset.audio_path(id)
+        size = path.stat().st_size
+        try:
+            rng = parse_range(self.headers.get("Range"), size)
+        except ValueError:
+            self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return
+
+        start, end = rng or (0, size - 1)
+        self.send_response(HTTPStatus.PARTIAL_CONTENT if rng else HTTPStatus.OK)
+        self.send_header("Content-Type", "audio/flac")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if rng:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+
+        with path.open("rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0 and (buf := f.read(min(CHUNK, left))):
+                    self.wfile.write(buf)
+                    left -= len(buf)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # browsers drop audio requests whenever they seek
+
+    def _json(self, obj: Any) -> None:
+        self._send(json.dumps(obj).encode(), "application/json")
+
+    def _send(self, body: bytes, ctype: str) -> None:
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def parse_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """Return the inclusive byte range a Range header asks for, or None for the whole file."""
+    m = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    if not m or m.groups() == ("", ""):
+        return None
+
+    a, b = m.groups()
+    if a:
+        start, end = int(a), min(int(b or size - 1), size - 1)
+    else:  # suffix range: the last b bytes
+        start, end = max(size - int(b), 0), size - 1
+    if start >= size or start > end:
+        raise ValueError(header)
+    return start, end
