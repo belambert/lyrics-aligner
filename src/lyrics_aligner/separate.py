@@ -2,12 +2,12 @@
 
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, cast
 
 import numpy as np
 import soundfile as sf
 import torch
-from demucs.apply import BagOfModels, apply_model
+from demucs.apply import BagOfModels, Model, apply_model
 from demucs.audio import convert_audio
 from demucs.pretrained import get_model
 
@@ -41,7 +41,7 @@ class Demucs:
         return voc.T.numpy(), m.samplerate
 
 
-def vocals_model(bag: BagOfModels) -> torch.nn.Module:
+def vocals_model(bag: BagOfModels) -> BagOfModels | Model:
     """Return the one model in `bag` its vocals come from, or the whole bag if they're mixed.
 
     Fine-tuned bags like `htdemucs_ft` hold one specialist per stem, so running
@@ -49,7 +49,7 @@ def vocals_model(bag: BagOfModels) -> torch.nn.Module:
     """
     v = bag.sources.index("vocals")
     used = [m for m, w in zip(bag.models, bag.weights) if w[v]]
-    return used[0] if len(used) == 1 else bag
+    return cast(Model, used[0]) if len(used) == 1 else bag
 
 
 # each method's name is also the source its output is stored under

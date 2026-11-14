@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -44,12 +45,12 @@ def test_skips_done_tracks(ds: Dataset) -> None:
 
 def test_vocals_model() -> None:
     sources = ["drums", "vocals"]
-    specialists = SimpleNamespace(
+    specialists: Any = SimpleNamespace(
         sources=sources, models=["d", "v"], weights=[[1, 0], [0, 1]]
     )
     assert separate.vocals_model(specialists) == "v"
 
-    mixed = SimpleNamespace(
+    mixed: Any = SimpleNamespace(
         sources=sources, models=["a", "b"], weights=[[1, 1], [1, 1]]
     )
     assert separate.vocals_model(mixed) is mixed
