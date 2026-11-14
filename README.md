@@ -37,6 +37,33 @@ for id, track in ds.tracks.items():
     ...  # track.lines holds the reference timings
 ```
 
+## Aligning
+
+Time every track's lyric lines against a source with the MMS forced aligner
+(`torchaudio.pipelines.MMS_FA`), and score the result:
+
+    uv run lyrics-aligner align --source htdemucs
+
+Each line's letters (lowercased, accents stripped, so a-z and apostrophes only) are
+force-aligned to the model's per-frame letter probabilities; a line runs from its
+first letter to its last. Lines with no letters, like `...`, are left untimed. It
+runs on the GPU when there is one, and takes about 2 minutes for the whole dataset
+on an M4 Pro.
+
+The timings are saved to `alignments/<aligner>-<source>.json` (times only, no
+lyrics), replacing any earlier run with the same name.
+
+### Score
+
+The benchmark's metric: for each line, *d* = predicted start − reference start.
+
+- **In window** (the main number): the share of all reference lines with
+  −0.1s ≤ *d* ≤ +0.5s. Untimed lines count as misses. The window is lopsided
+  because the reference times are display times, which sit slightly ahead of the
+  singing.
+- **Predicted:** the share of lines that were timed at all.
+- **Median and mean |*d*|:** over timed lines.
+
 ## Playing
 
 Play tracks with their reference lyrics highlighted in time:
@@ -49,6 +76,11 @@ to jump to it, and use the keyboard to get around: space plays and pauses, ←/�
 timings closely. Switch between sources with the buttons above the lyrics, or `s`;
 playback carries on from the same point. The first time you pick a source, its
 dataset downloads, so it takes a while to start.
+
+To check an alignment, pick it from the timing menu (or press `t`). The highlight
+then follows its timings instead of the reference, and each line shows its error
+*d*, green inside the scoring window and red outside it. New runs appear when you
+open a track, without restarting the player.
 
 The recordings are copyrighted and for private research use, so the player only
 listens on `127.0.0.1`.
