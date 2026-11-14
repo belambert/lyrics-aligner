@@ -32,9 +32,11 @@ class Ctc:
     labels: dict[str, int]
     sep: int | None = None  # token the model was trained to put between words
 
-    def __init__(self, device: str, star: float | None = None) -> None:
+    def __init__(
+        self, device: str, star: float | None = None, star_words: bool = False
+    ) -> None:
         self.device = device
-        self.star = star
+        self.star, self.star_words = star, star_words
 
     def __call__(
         self, path: Path, lines: list[str], cache: Path | None = None
@@ -54,7 +56,7 @@ class Ctc:
                 torch.save(emis, tmp)
                 tmp.replace(cache)
         words = [self.words(ln) for ln in lines]
-        return align(emis.float(), words, self.sep, self.star)
+        return align(emis.float(), words, self.sep, self.star, self.star_words)
 
     @cached_property
     def model(self) -> torch.nn.Module:
@@ -90,10 +92,12 @@ class MmsFa(Ctc):
 
     name = "mms_fa"
 
-    def __init__(self, device: str, star: float | None = None) -> None:
+    def __init__(
+        self, device: str, star: float | None = None, star_words: bool = False
+    ) -> None:
         from torchaudio.pipelines import MMS_FA
 
-        super().__init__(device, star)
+        super().__init__(device, star, star_words)
         self.labels = MMS_FA.get_dict(star=None)
 
     def load(self) -> torch.nn.Module:
@@ -115,10 +119,12 @@ class W2vBert(Ctc):
     name = "w2v_bert"
     repo = "mrfakename/w2v-bert-2.0-music-lyrics-ctc"
 
-    def __init__(self, device: str, star: float | None = None) -> None:
+    def __init__(
+        self, device: str, star: float | None = None, star_words: bool = False
+    ) -> None:
         from huggingface_hub import hf_hub_download
 
-        super().__init__(device, star)
+        super().__init__(device, star, star_words)
         self.labels = json.loads(
             Path(hf_hub_download(self.repo, "vocab.json")).read_text()
         )
@@ -165,12 +171,14 @@ def align(
     lines: list[Words],
     sep: int | None = None,
     star: float | None = None,
+    star_words: bool = False,
 ) -> list[Span | None]:
     """Time each line by forced alignment of its tokens to the emissions.
 
-    `sep` goes between words and at both ends. With `star`, a garbage token whose
-    log-prob is -`star` on every frame goes between lines and at both ends, so
-    singing that isn't in the lyrics has somewhere to go.
+    `sep` goes between words and at both ends. With `star`, an optional garbage token
+    whose log-prob is -`star` on every frame goes between lines (or with
+    `star_words`, between words) and at both ends, so singing that isn't in the
+    lyrics has somewhere to go.
     """
     if star is not None:
         emis = torch.cat([emis, torch.full((len(emis), 1), -star)], 1)
@@ -186,11 +194,13 @@ def align(
     for i, words in enumerate(lines):
         if not words:
             continue
-        if star is not None:
+        if star is not None and not star_words:
             add(garbage)
         for w in words:
             if sep is not None:
                 add(sep)
+            if star is not None and star_words:
+                add(garbage)
             for t in w:
                 add(t, i)
     if not tokens:
@@ -200,21 +210,84 @@ def align(
     if star is not None:
         add(garbage)
 
-    # forced_align only runs on CPU or CUDA
-    path, scores = AF.forced_align(
-        emis[None].cpu(), torch.tensor([tokens], dtype=torch.int32), blank=0
-    )
-    spans = AF.merge_tokens(path[0], scores[0])
+    optional = [star is not None and t == garbage for t in tokens]
+    frames = viterbi(emis, tokens, optional)
 
     # a line runs from its first letter's start to its last letter's end
     times: list[Span | None] = [None] * len(lines)
-    for i, sp in zip(owner, spans, strict=True):
-        if i < 0:
+    for f, k in enumerate(frames.tolist()):
+        if k < 0 or (i := owner[k]) < 0:
             continue
-        t0, t1 = sp.start * FRAME / SR, sp.end * FRAME / SR
         prev = times[i]
-        times[i] = (prev[0] if prev else t0, t1)
+        times[i] = (prev[0] if prev else f * FRAME / SR, (f + 1) * FRAME / SR)
     return times
+
+
+def viterbi(
+    emis: torch.Tensor, tokens: list[int], optional: list[bool], blank: int = 0
+) -> torch.Tensor:
+    """Return the token index each frame is aligned to on the best CTC path, or -1.
+
+    Tokens marked optional may take no frames; no two may be adjacent. Unlike
+    torchaudio's `forced_align`, this finds the best path even when scores tie, as a
+    constant garbage column makes them do.
+    """
+    # states alternate blank, token, blank, ..., token, blank; token k is state 2k+1
+    n, size = len(tokens), 2 * len(tokens) + 1
+    ext = torch.full((size,), blank)
+    ext[1::2] = torch.tensor(tokens)
+    allow = moves(tokens, optional)
+
+    e = emis.double()  # long songs' sums need double to compare exactly
+    neg = torch.full((len(allow),), -torch.inf, dtype=e.dtype)
+    score = neg.new_full((size,), -torch.inf)
+    # start on the first blank or token, or past an optional first token
+    starts = [0, 1] + ([2, 3] if optional[0] and n > 1 else [])
+    score[starts] = e[0, ext[starts]]
+    back = torch.zeros((len(e), size), dtype=torch.int8)  # states moved by
+    for t in range(1, len(e)):
+        cands = torch.stack(
+            [score]
+            + [
+                torch.where(ok, torch.cat([neg[:m], score])[:size], -torch.inf)
+                for m, ok in enumerate(allow[1:], 1)
+            ]
+        )
+        score, back[t] = cands.max(0)
+        score = score + e[t, ext]
+
+    # end on the last blank or token, or before an optional last token
+    ends = [size - 1, size - 2] + (
+        [size - 3, size - 4] if optional[-1] and n > 1 else []
+    )
+    s = max(ends, key=lambda i: score[i].item())
+    states = torch.empty(len(e), dtype=torch.long)
+    for t in range(len(e) - 1, -1, -1):
+        states[t] = s
+        s -= int(back[t, s])
+    return torch.where(states % 2 == 1, states // 2, -1)
+
+
+def moves(tokens: list[int], optional: list[bool]) -> list[torch.Tensor]:
+    """Return, for each step size 0-4, which states may be entered by that step."""
+    size = 2 * len(tokens) + 1
+    allow = [torch.ones(size, dtype=torch.bool)] * 2 + [
+        torch.zeros(size, dtype=torch.bool) for _ in range(3)
+    ]
+    for k, (tok, opt) in enumerate(zip(tokens, optional)):
+        s = 2 * k + 1
+        # from the previous token, over the blank between different tokens
+        if k and tok != tokens[k - 1]:
+            allow[2][s] = True
+        if opt:
+            allow[2][s + 1] = True  # blank to blank, skipping this token
+            if k:
+                allow[3][s + 1] = True  # previous token to the blank after this one
+            if k + 1 < len(tokens):
+                allow[3][s + 2] = True  # blank before this one to the next token
+                if k and tokens[k + 1] != tokens[k - 1]:
+                    allow[4][s + 2] = True  # previous token straight to the next one
+    return allow
 
 
 def ascii_words(text: str) -> list[str]:
