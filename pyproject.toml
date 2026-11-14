@@ -7,21 +7,7 @@ authors = [
     { name = "Ben Lambert", email = "blambert@gmail.com" }
 ]
 requires-python = ">=3.13"
-dependencies = [
-    "demucs>=4.0.1",
-    "httpx>=0.28",
-    "numpy>=2.0",
-    "python-dotenv>=1.2.4",
-    "soundfile>=0.13",
-    "spt-dl",
-    "torch>=2.9",
-    "torchaudio>=2.9",
-    "transformers>=4.57",
-    "typer>=0.20",
-]
-
-[project.scripts]
-lyrics-aligner = "lyrics_aligner.cli:app"
+dependencies = []
 
 [dependency-groups]
 dev = [
@@ -31,33 +17,8 @@ dev = [
     "pytest>=8.4",
 ]
 
-[tool.uv.sources]
-torch = [
-  { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
-  { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
-]
-torchaudio = [
-  { index = "pytorch-cpu", marker = "sys_platform != 'linux'" },
-  { index = "pytorch-cuda", marker = "sys_platform == 'linux'" },
-]
-spt-dl = { git = "ssh://git@github.com/belambert/spt-dl.git" }
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[[tool.uv.index]]
-name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu130"
-explicit = true
-
 [tool.isort]
 profile = "black"
-
-[[tool.mypy.overrides]]
-module = ["demucs.*", "torchaudio.*"]
-ignore_missing_imports = true
 
 [build-system]
 requires = ["uv_build>=0.9,<0.13"]
