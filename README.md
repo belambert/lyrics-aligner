@@ -39,19 +39,45 @@ for id, track in ds.tracks.items():
 
 ## Aligning
 
-Time every track's lyric lines against a source with the MMS forced aligner
-(`torchaudio.pipelines.MMS_FA`), and score the result:
+Time every track's lyric lines against a source with one of the aligners, and score
+the result:
 
-    uv run lyrics-aligner align --source htdemucs
+    uv run lyrics-aligner align --aligner mms_fa --source htdemucs
 
-Each line's letters (lowercased, accents stripped, so a-z and apostrophes only) are
-force-aligned to the model's per-frame letter probabilities; a line runs from its
-first letter to its last. Lines with no letters, like `...`, are left untimed. It
-runs on the GPU when there is one, and takes about 2 minutes for the whole dataset
-on an M4 Pro.
+Each is a CTC letter model: a line's letters are force-aligned to the model's
+per-frame letter probabilities, and the line runs from its first letter to its last.
+Lines with no letters, like `...`, are left untimed.
 
-The timings are saved to `alignments/<aligner>-<source>.json` (times only, no
-lyrics), replacing any earlier run with the same name.
+| Aligner    | Model                                             | Trained on                        | Letters                      |
+|------------|---------------------------------------------------|-----------------------------------|------------------------------|
+| `mms_fa`   | [MMS_FA][mms] (torchaudio)                        | Speech                            | a-z and `'`, accents removed |
+| `w2v_bert` | [w2v-bert-2.0-music-lyrics-ctc][w2v] (MIT)        | Full music mixes                  | Accented letters kept        |
+| `sylla`    | [sylla-600m-v1][sylla] (GPL-3.0), lead-vocal head | Songs with human syllable timings | Accented letters kept        |
+
+[mms]: https://docs.pytorch.org/audio/main/generated/torchaudio.pipelines.MMS_FA.html
+[w2v]: https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc
+[sylla]: https://huggingface.co/radiant-lyrics/sylla-600m-v1
+
+`w2v_bert` and `sylla` also align the model's word separator `|` between words and
+at both ends, which the model was trained to use for vocals that aren't lyrics.
+
+`--star C` adds a garbage token between lines and at both ends, which can match
+any frame at a cost of `C` (in negative log-probability), so backing vocals like
+"do-do-do" don't have to be pinned to lyric letters. It works with any aligner.
+
+`--limit N` aligns only the first `N` tracks and scores them without saving, for
+quick checks. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
+and the others about 5.
+
+The timings are saved to `alignments/<aligner>[-star<C>]-<source>.json` (times only,
+no lyrics), replacing any earlier run with the same name.
+
+### On a Slurm GPU Machine
+
+`scripts/align.sbatch` runs one alignment through Slurm, passing its arguments on:
+
+    mkdir -p logs
+    sbatch scripts/align.sbatch --aligner sylla --source original
 
 ### Score
 

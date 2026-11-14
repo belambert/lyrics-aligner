@@ -1,5 +1,6 @@
-"""Time lyric lines with the MMS forced aligner (`torchaudio.pipelines.MMS_FA`)."""
+"""Time lyric lines by CTC forced alignment of their letters to a model's emissions."""
 
+import json
 import re
 import unicodedata
 from pathlib import Path
@@ -7,7 +8,6 @@ from pathlib import Path
 import soundfile as sf
 import torch
 import torchaudio.functional as AF
-from torchaudio.pipelines import MMS_FA
 
 from lyrics_aligner.alignments import Span
 
@@ -19,45 +19,146 @@ SPELLINGS = str.maketrans(
     {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d", "’": "'"}
 )
 
+Words = list[list[int]]  # a line's words, each as token ids
 
-class MmsFa:
-    """Meta's MMS model fine-tuned for alignment, with CTC forced alignment."""
 
-    name = "mms_fa"
+class Ctc:
+    """A CTC letter model whose emissions lyrics are force-aligned to."""
 
-    def __init__(self, device: str) -> None:
+    name: str
+    labels: dict[str, int]
+    sep: int | None = None  # token the model was trained to put between words
+
+    def __init__(self, device: str, star: float | None = None) -> None:
         self.device = device
-        self.model = MMS_FA.get_model().to(device).eval()
-        self.labels = MMS_FA.get_dict()
+        self.star = star
 
     def __call__(self, path: Path, lines: list[str]) -> list[Span | None]:
         """Return each line's start and end in seconds, or None for lines with no letters."""
-        return align(self.emissions(load(path)), lines, self.labels)
+        emis = self.emissions(load(path))
+        return align(emis, [self.words(ln) for ln in lines], self.sep, self.star)
 
     @torch.inference_mode()
     def emissions(self, wav: torch.Tensor) -> torch.Tensor:
-        """Return per-frame log-probabilities over the aligner's alphabet."""
+        """Return per-frame log-probabilities over the model's alphabet."""
         out = []
         for s in range(0, len(wav), WINDOW):
             a = max(s - CONTEXT, 0)
-            e, _ = self.model(wav[a : s + WINDOW + CONTEXT][None].to(self.device))
+            e = self.logits(wav[a : s + WINDOW + CONTEXT])
             lo = (s - a) // FRAME
-            out.append(e[0, lo : lo + WINDOW // FRAME].cpu())
+            out.append(e[lo : lo + WINDOW // FRAME].float().cpu())
         return torch.cat(out).log_softmax(-1)
+
+    def logits(self, wav: torch.Tensor) -> torch.Tensor:
+        """Return a window's per-frame logits."""
+        raise NotImplementedError
+
+    def words(self, line: str) -> Words:
+        """Split a line into words of token ids, dropping letters the model lacks."""
+        raise NotImplementedError
+
+
+class MmsFa(Ctc):
+    """Meta's MMS model fine-tuned for alignment (`torchaudio.pipelines.MMS_FA`)."""
+
+    name = "mms_fa"
+
+    def __init__(self, device: str, star: float | None = None) -> None:
+        from torchaudio.pipelines import MMS_FA
+
+        super().__init__(device, star)
+        # its own star column is free (log-prob 0), so we add a tunable one instead
+        self.model = MMS_FA.get_model(with_star=False).to(device).eval()
+        self.labels = MMS_FA.get_dict(star=None)
+
+    def logits(self, wav: torch.Tensor) -> torch.Tensor:
+        return self.model(wav[None].to(self.device))[0][0]
+
+    def words(self, line: str) -> Words:
+        return [[self.labels[c] for c in w] for w in ascii_words(line)]
+
+
+class W2vBert(Ctc):
+    """A w2v-BERT 2.0 lyrics model trained on full music mixes."""
+
+    name = "w2v_bert"
+    repo = "mrfakename/w2v-bert-2.0-music-lyrics-ctc"
+
+    def __init__(self, device: str, star: float | None = None) -> None:
+        from huggingface_hub import hf_hub_download
+        from transformers import AutoFeatureExtractor, Wav2Vec2BertForCTC
+
+        super().__init__(device, star)
+        self.features = AutoFeatureExtractor.from_pretrained(self.repo)
+        self.model = Wav2Vec2BertForCTC.from_pretrained(self.repo).to(device).eval()  # type: ignore[arg-type]
+        self.labels = json.loads(
+            Path(hf_hub_download(self.repo, "vocab.json")).read_text()
+        )
+        self.sep = self.labels["|"]  # also absorbs ad-libs and humming, per the card
+
+    def logits(self, wav: torch.Tensor) -> torch.Tensor:
+        x = self.features(wav.numpy(), sampling_rate=SR, return_tensors="pt")
+        return self.model(**x.to(self.device)).logits[0]
+
+    def words(self, line: str) -> Words:
+        # the model writes lowercase NFKC text, without punctuation
+        text = unicodedata.normalize("NFKC", line.lower()).replace("’", "'")
+        words = [
+            [self.labels[c] for c in w if c in self.labels]
+            for w in re.findall(r"[^\W_]+(?:'[^\W_]+)*", text)
+        ]
+        return [w for w in words if w]
+
+
+class Sylla(W2vBert):
+    """W2vBert fine-tuned on human-timed syllables; this is its lead-vocal head."""
+
+    name = "sylla"
+    repo = "radiant-lyrics/sylla-600m-v1"
+
+
+ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla)}
 
 
 def align(
-    emis: torch.Tensor, lines: list[str], labels: dict[str, int]
+    emis: torch.Tensor,
+    lines: list[Words],
+    sep: int | None = None,
+    star: float | None = None,
 ) -> list[Span | None]:
-    """Time each line by forced alignment of its letters against the emissions."""
+    """Time each line by forced alignment of its tokens to the emissions.
+
+    `sep` goes between words and at both ends. With `star`, a garbage token whose
+    log-prob is -`star` on every frame goes between lines and at both ends, so
+    singing that isn't in the lyrics has somewhere to go.
+    """
+    if star is not None:
+        emis = torch.cat([emis, torch.full((len(emis), 1), -star)], 1)
+    garbage = emis.shape[1] - 1
+
     tokens: list[int] = []
-    owner: list[int] = []  # the line each token belongs to
-    for i, line in enumerate(lines):
-        ids = [labels[c] for c in normalize(line)]
-        tokens += ids
-        owner += [i] * len(ids)
+    owner: list[int] = []  # the line each token belongs to, or -1
+
+    def add(tok: int, line: int = -1) -> None:
+        tokens.append(tok)
+        owner.append(line)
+
+    for i, words in enumerate(lines):
+        if not words:
+            continue
+        if star is not None:
+            add(garbage)
+        for w in words:
+            if sep is not None:
+                add(sep)
+            for t in w:
+                add(t, i)
     if not tokens:
         return [None] * len(lines)
+    if sep is not None:
+        add(sep)
+    if star is not None:
+        add(garbage)
 
     # forced_align only runs on CPU or CUDA
     path, scores = AF.forced_align(
@@ -67,21 +168,25 @@ def align(
 
     # a line runs from its first letter's start to its last letter's end
     times: list[Span | None] = [None] * len(lines)
-    for i, sp in zip(owner, spans):
+    for i, sp in zip(owner, spans, strict=True):
+        if i < 0:
+            continue
         t0, t1 = sp.start * FRAME / SR, sp.end * FRAME / SR
         prev = times[i]
         times[i] = (prev[0] if prev else t0, t1)
     return times
 
 
-def normalize(text: str) -> str:
-    """Reduce text to the aligner's alphabet: lowercase a-z and apostrophes."""
+def ascii_words(text: str) -> list[str]:
+    """Reduce text to words of lowercase a-z and apostrophes."""
     text = unicodedata.normalize("NFKD", text.lower().translate(SPELLINGS))
-    return re.sub(r"[^a-z']", "", text)
+    return re.findall(
+        r"[a-z']+", "".join(c for c in text if not unicodedata.combining(c))
+    )
 
 
 def load(path: Path) -> torch.Tensor:
-    """Read audio as mono at the aligner's sample rate."""
+    """Read audio as mono at the aligners' sample rate."""
     wav, sr = sf.read(path, dtype="float32", always_2d=True)
     return AF.resample(torch.from_numpy(wav.mean(1)), sr, SR)
 

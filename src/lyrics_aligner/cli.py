@@ -13,6 +13,8 @@ from lyrics_aligner.player import make_server
 
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
+# keep in step with align.ALIGNERS, which is slow to import
+Aligner = StrEnum("Aligner", {a: a for a in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
 
 
 @app.callback()
@@ -42,28 +44,46 @@ def play(
 
 @app.command()
 def align(
+    aligner: Annotated[Aligner, typer.Option(help="Model to align with.")] = Aligner[
+        "mms_fa"
+    ],
     source: Annotated[Source, typer.Option(help="Audio to align against.")] = Source[
         "htdemucs"
     ],
+    star: Annotated[
+        float | None,
+        typer.Option(
+            help="Add a garbage token between lines with this cost per frame."
+        ),
+    ] = None,
+    limit: Annotated[
+        int | None, typer.Option(help="Only align this many tracks, without saving.")
+    ] = None,
     device: Annotated[str | None, typer.Option(help="cpu, mps or cuda.")] = None,
 ) -> None:
-    """Time every track's lyric lines with MMS_FA, then save and score them."""
+    """Time every track's lyric lines, then save and score them."""
     # torch is slow to import, so only commands that need it load it
-    from lyrics_aligner.align import MmsFa, pick_device
+    from lyrics_aligner.align import ALIGNERS, pick_device
 
     ds = Dataset()
-    aligner = MmsFa(device or pick_device())
+    model = ALIGNERS[aligner.value](device or pick_device(), star)
+    tracks = dict(list(ds.tracks.items())[:limit])
     timings = {}
     t0 = time.monotonic()
-    for i, (id, t) in enumerate(ds.tracks.items(), 1):
+    for i, (id, t) in enumerate(tracks.items(), 1):
         path = ds.audio_path(id, source.value)
-        timings[id] = aligner(path, [ln.text for ln in t.lines])
+        timings[id] = model(path, [ln.text for ln in t.lines])
         elapsed = time.monotonic() - t0
         typer.echo(
-            f"[{i}/{len(ds.tracks)}] {', '.join(t.artists)} - {t.title} ({elapsed:.0f}s)"
+            f"[{i}/{len(tracks)}] {', '.join(t.artists)} - {t.title} ({elapsed:.0f}s)"
         )
 
-    name = f"{aligner.name}-{source.value}"
-    path = alignments.save(name, timings, aligner=aligner.name, source=source.value)
-    typer.echo(f"Saved {path}")
+    name = "-".join(
+        [model.name, *([f"star{star:g}"] if star is not None else []), source.value]
+    )
+    if limit is None:
+        path = alignments.save(
+            name, timings, aligner=model.name, source=source.value, star=star
+        )
+        typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
