@@ -8,49 +8,25 @@ recordings with line-level timings checked by ear.
 
     uv sync
 
-The dataset isn't public, so you need a Hugging Face token with access to it, in
-`HF_TOKEN` or from `hf auth login`. It's downloaded (about 1.1GB) on first use.
+The datasets aren't public, so you need a Hugging Face token with access to them, in
+`HF_TOKEN` or from `hf auth login`.
 
-## Usage
+## Audio Sources
 
-### Isolating Vocals
+Every source has the same tracks and reference lines, with different audio. Each is a
+separate Hugging Face dataset, downloaded the first time its audio is needed:
 
-Separate the vocals from every recording, or just the tracks you name:
+| Source        | Dataset                                                                                               | Audio                    | Size  |
+|---------------|-------------------------------------------------------------------------------------------------------|--------------------------|-------|
+| `original`    | [lrc-bench-audio](https://huggingface.co/datasets/blambert/lrc-bench-audio)                           | Full recording           | 1.1GB |
+| `htdemucs`    | [lrc-bench-vocals-htdemucs](https://huggingface.co/datasets/blambert/lrc-bench-vocals-htdemucs)       | Demucs vocals            | 785MB |
+| `htdemucs_ft` | [lrc-bench-vocals-htdemucs-ft](https://huggingface.co/datasets/blambert/lrc-bench-vocals-htdemucs-ft) | Fine-tuned Demucs vocals | 773MB |
 
-    uv run lyrics-aligner separate htdemucs
-    uv run lyrics-aligner separate htdemucs_ft 3zOYmiNOuyDL0ClxJcEJ0T
+To add a source, upload a dataset with the same columns and add it to `SOURCES` in
+`src/lyrics_aligner/dataset.py`.
 
-Tracks that are already done are skipped; `--force` redoes them. It runs on the GPU
-when there is one (CUDA or Apple's MPS), or pick one with `--device`. Output is
-deterministic, so stems can always be remade instead of shared.
-
-| Method        | Model                                              | Per track, M4 Pro (MPS) |
-|---------------|----------------------------------------------------|-------------------------|
-| `htdemucs`    | Hybrid Transformer Demucs                          | ~7s                     |
-| `htdemucs_ft` | One fine-tuned copy per stem; only vocals' is run  | ~7s                     |
-
-### Playing
-
-Play tracks with their reference lyrics highlighted in time:
-
-    uv run lyrics-aligner play
-
-This opens a local player in your browser. Pick a track from the list, click a line
-to jump to it, and use the keyboard to get around: space plays and pauses, ←/→ skip
-5s, and ↑/↓ go to the previous or next line. Lowering the speed helps when checking
-timings closely. Switch between the original and any separated vocals with the
-buttons above the lyrics, or `s`; playback carries on from the same point.
-
-The recordings are copyrighted and for private research use, so the player only
-listens on `127.0.0.1`.
-
-### Audio Files
-
-Every version of a track's audio is a *source*, stored as
-`.cache/lrc-bench/<source>/<track id>.flac`. The original recordings (48kHz) are
-extracted from the dataset the first time they're needed, and each separation
-method writes its vocals (stereo, at the model's rate, 44.1kHz for Demucs) under its
-own name. In code:
+Each track's audio is extracted to `.cache/lrc-bench/<source>/<track id>.flac` on
+first use, and read from there afterwards. In code:
 
 ```python
 from lyrics_aligner.dataset import Dataset
@@ -60,6 +36,22 @@ for id, track in ds.tracks.items():
     path = ds.audio_path(id, "htdemucs")  # or "original"
     ...  # track.lines holds the reference timings
 ```
+
+## Playing
+
+Play tracks with their reference lyrics highlighted in time:
+
+    uv run lyrics-aligner play
+
+This opens a local player in your browser. Pick a track from the list, click a line
+to jump to it, and use the keyboard to get around: space plays and pauses, ←/→ skip
+5s, and ↑/↓ go to the previous or next line. Lowering the speed helps when checking
+timings closely. Switch between sources with the buttons above the lyrics, or `s`;
+playback carries on from the same point. The first time you pick a source, its
+dataset downloads, so it takes a while to start.
+
+The recordings are copyrighted and for private research use, so the player only
+listens on `127.0.0.1`.
 
 ## Development
 

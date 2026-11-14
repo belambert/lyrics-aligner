@@ -46,11 +46,11 @@ class Handler(BaseHTTPRequestHandler):
             ]
             self._json(summary)
         elif (m := re.fullmatch(r"/api/tracks/(\w+)", path)) and m[1] in tracks:
-            self._json(asdict(tracks[m[1]]) | {"sources": self.dataset.sources(m[1])})
+            self._json(asdict(tracks[m[1]]) | {"sources": list(self.dataset.sources)})
         elif (
             (m := re.fullmatch(r"/audio/(\w+)/(\w+)\.flac", path))
             and m[2] in tracks
-            and m[1] in self.dataset.sources(m[2])
+            and m[1] in self.dataset.sources
         ):
             self._audio(m[2], m[1])
         else:

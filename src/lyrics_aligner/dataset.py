@@ -1,6 +1,7 @@
-"""Load the LRC-Bench Audio dataset."""
+"""Load the LRC-Bench Audio dataset and its separated-vocals versions."""
 
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,8 +9,13 @@ import pyarrow.dataset as pads
 import pyarrow.parquet as pq
 from huggingface_hub import snapshot_download
 
-REPO = "blambert/lrc-bench-audio"
 ORIGINAL = "original"
+# every source is the same tracks and lines, with different audio
+SOURCES = {
+    ORIGINAL: "blambert/lrc-bench-audio",
+    "htdemucs": "blambert/lrc-bench-vocals-htdemucs",
+    "htdemucs_ft": "blambert/lrc-bench-vocals-htdemucs-ft",
+}
 META_COLS = ["spotify_track_id", "title", "artists", "duration_ms", "lines"]
 
 
@@ -29,22 +35,34 @@ class Track:
     lines: list[Line]
 
 
+def download(repo: str) -> Path:
+    """Download a Hugging Face dataset's parquet shards, returning its local directory."""
+    dir = snapshot_download(
+        repo, repo_type="dataset", allow_patterns=["data/*.parquet"]
+    )
+    return Path(dir)
+
+
 class Dataset:
-    """The benchmark's tracks, with each version of their audio cached under `cache/<source>/`."""
+    """The benchmark's tracks, with each source's audio extracted to `cache/<source>/`.
+
+    A source's dataset is only downloaded once its audio is first needed.
+    """
 
     def __init__(
-        self, root: Path | None = None, cache: Path = Path(".cache/lrc-bench")
+        self,
+        cache: Path = Path(".cache/lrc-bench"),
+        sources: Mapping[str, str] = SOURCES,
+        download: Callable[[str], Path] = download,
     ) -> None:
-        self.root = root or Path(
-            snapshot_download(
-                REPO, repo_type="dataset", allow_patterns=["data/*.parquet"]
-            )
-        )
         self.cache = cache
+        self.sources = sources
+        self._download = download
+        self._shards: dict[str, dict[str, Path]] = {ORIGINAL: {}}
+        self._lock = threading.Lock()
         self.tracks: dict[str, Track] = {}
-        self._shard: dict[str, Path] = {}
 
-        for f in sorted(self.root.glob("data/*.parquet")):
+        for f in self._files(ORIGINAL):
             for r in pq.read_table(f, columns=META_COLS).to_pylist():
                 lines = [Line(**ln) for ln in r["lines"]]
                 t = Track(
@@ -55,43 +73,38 @@ class Dataset:
                     lines,
                 )
                 self.tracks[t.id] = t
-                self._shard[t.id] = f
+                self._shards[ORIGINAL][t.id] = f
 
     def audio_path(self, id: str, source: str = ORIGINAL) -> Path:
-        """Return the path of a track's audio from `source`, such as a separation method.
-
-        The original recording is extracted on first use; other sources must
-        already have been made, e.g. with `lyrics-aligner separate`.
-        """
-        path = self.path(id, source)
+        """Return the path of a track's FLAC audio from `source`, extracting it on first use."""
+        path = self.cache / source / f"{id}.flac"
         if path.exists():
             return path
-        if source != ORIGINAL:
-            raise FileNotFoundError(f"{path} (run `lyrics-aligner separate {source}`)")
 
-        rows = pads.dataset(self._shard[id]).to_table(
+        rows = pads.dataset(self._shards_of(source)[id]).to_table(
             columns=["audio"], filter=pads.field("spotify_track_id") == id
         )
-        write_atomic(
-            path, lambda p: p.write_bytes(rows.column("audio")[0].as_py()["bytes"])
-        )
+        audio = rows.column("audio")[0].as_py()["bytes"]
+
+        # write then rename so concurrent readers never see a partial file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_bytes(audio)
+        tmp.replace(path)
         return path
 
-    def path(self, id: str, source: str) -> Path:
-        """Return where a track's audio from `source` is stored, whether or not it exists."""
-        return self.cache / source / f"{id}.flac"
+    def _shards_of(self, source: str) -> dict[str, Path]:
+        """Map each track to the parquet file holding its audio from `source`."""
+        with self._lock:
+            if source not in self._shards:
+                self._shards[source] = {
+                    id: f
+                    for f in self._files(source)
+                    for id in pq.read_table(f, columns=["spotify_track_id"])
+                    .column(0)
+                    .to_pylist()
+                }
+            return self._shards[source]
 
-    def sources(self, id: str) -> list[str]:
-        """List the sources a track's audio is available from."""
-        made = self.cache.glob(f"*/{id}.flac")
-        return [ORIGINAL] + sorted(
-            p.parent.name for p in made if p.parent.name != ORIGINAL
-        )
-
-
-def write_atomic(path: Path, write: Callable[[Path], object]) -> None:
-    """Write a file via a temporary one, so readers never see it half-written."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    write(tmp)
-    tmp.replace(path)
+    def _files(self, source: str) -> list[Path]:
+        return sorted(self._download(self.sources[source]).glob("data/*.parquet"))
