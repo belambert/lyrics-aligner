@@ -24,7 +24,7 @@ def test_score() -> None:
     s = alignments.score(tracks, {"t": spans})
     assert s.lines == 5
     assert s.predicted == 0.8
-    assert s.off == pytest.approx({0.2: 0.8, 0.5: 0.6, 1.0: 0.4, 5.0: 0.4})
+    assert s.within == pytest.approx({0.2: 0.2, 0.5: 0.4, 1.0: 0.6, 5.0: 0.6})
     assert s.median == pytest.approx(0.55)
     assert s.mean == pytest.approx((0.05 + 0.4 + 0.7 + 6) / 4)
 

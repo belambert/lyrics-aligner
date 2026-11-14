@@ -58,8 +58,8 @@ lyrics), replacing any earlier run with the same name.
 For each line, |*d*| is how far the predicted start is from the reference start, early
 or late.
 
-- **Off by >0.2s, >0.5s, >1s and >5s:** the share of all reference lines whose
-  |*d*| exceeds each threshold. Untimed lines count as off at every threshold.
+- **Within 0.2s, 0.5s, 1s and 5s:** the share of all reference lines with |*d*|
+  under each threshold. Untimed lines never count as within.
 - **Predicted:** the share of lines that were timed at all.
 - **Median and mean |*d*|:** over timed lines.
 
