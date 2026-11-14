@@ -60,6 +60,9 @@ def align(
         int | None, typer.Option(help="Only align this many tracks, without saving.")
     ] = None,
     device: Annotated[str | None, typer.Option(help="cpu, mps or cuda.")] = None,
+    cache: Annotated[
+        bool, typer.Option(help="Reuse the model's per-frame probabilities.")
+    ] = True,
 ) -> None:
     """Time every track's lyric lines, then save and score them."""
     # torch is slow to import, so only commands that need it load it
@@ -72,7 +75,8 @@ def align(
     t0 = time.monotonic()
     for i, (id, t) in enumerate(tracks.items(), 1):
         path = ds.audio_path(id, source.value)
-        timings[id] = model(path, [ln.text for ln in t.lines])
+        emis = ds.cache / "emissions" / model.name / source.value / f"{id}.pt"
+        timings[id] = model(path, [ln.text for ln in t.lines], emis if cache else None)
         elapsed = time.monotonic() - t0
         typer.echo(
             f"[{i}/{len(tracks)}] {', '.join(t.artists)} - {t.title} ({elapsed:.0f}s)"
