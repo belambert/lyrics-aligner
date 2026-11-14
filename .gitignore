@@ -19,3 +19,6 @@ uv.lock
 # Secrets
 .env*
 !.env.example
+
+# Slurm logs
+logs/
