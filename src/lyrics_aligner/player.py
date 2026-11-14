@@ -46,14 +46,18 @@ class Handler(BaseHTTPRequestHandler):
             ]
             self._json(summary)
         elif (m := re.fullmatch(r"/api/tracks/(\w+)", path)) and m[1] in tracks:
-            self._json(asdict(tracks[m[1]]))
-        elif (m := re.fullmatch(r"/audio/(\w+)\.flac", path)) and m[1] in tracks:
-            self._audio(m[1])
+            self._json(asdict(tracks[m[1]]) | {"sources": self.dataset.sources(m[1])})
+        elif (
+            (m := re.fullmatch(r"/audio/(\w+)/(\w+)\.flac", path))
+            and m[2] in tracks
+            and m[1] in self.dataset.sources(m[2])
+        ):
+            self._audio(m[2], m[1])
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
-    def _audio(self, id: str) -> None:
-        path = self.dataset.audio_path(id)
+    def _audio(self, id: str, source: str) -> None:
+        path = self.dataset.audio_path(id, source)
         size = path.stat().st_size
         try:
             rng = parse_range(self.headers.get("Range"), size)

@@ -2,36 +2,12 @@ import json
 import threading
 import urllib.request
 from collections.abc import Iterator
-from pathlib import Path
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
+from conftest import AUDIO
 
 from lyrics_aligner.dataset import Dataset
 from lyrics_aligner.player import make_server, parse_range
-
-AUDIO = bytes(range(256)) * 4
-
-
-@pytest.fixture
-def ds(tmp_path: Path) -> Dataset:
-    (tmp_path / "data").mkdir()
-    rows = [
-        {
-            "spotify_track_id": id,
-            "title": f"Song {id}",
-            "artists": ["Someone"],
-            "duration_ms": 61500,
-            "lines": [{"start": 1.0, "end": 2.5, "text": "hello"}],
-            "audio": {"bytes": AUDIO, "path": None},
-        }
-        for id in ["a1", "b2"]
-    ]
-    pq.write_table(
-        pa.Table.from_pylist(rows), tmp_path / "data/train-00000-of-00001.parquet"
-    )
-    return Dataset(tmp_path, cache=tmp_path / "cache")
 
 
 @pytest.fixture
@@ -77,20 +53,33 @@ def test_api(url: str) -> None:
 
     track = json.load(urllib.request.urlopen(f"{url}/api/tracks/a1"))
     assert track["lines"] == [{"start": 1.0, "end": 2.5, "text": "hello"}]
+    assert track["sources"] == ["original"]
     assert b"<audio" in urllib.request.urlopen(url).read()
 
 
 def test_audio_range(url: str) -> None:
     req = urllib.request.Request(
-        f"{url}/audio/a1.flac", headers={"Range": "bytes=10-19"}
+        f"{url}/audio/original/a1.flac", headers={"Range": "bytes=10-19"}
     )
     with urllib.request.urlopen(req) as r:
         assert r.status == 206
         assert r.headers["Content-Range"] == f"bytes 10-19/{len(AUDIO)}"
         assert r.read() == AUDIO[10:20]
-    assert urllib.request.urlopen(f"{url}/audio/a1.flac").read() == AUDIO
+    assert urllib.request.urlopen(f"{url}/audio/original/a1.flac").read() == AUDIO
 
 
-def test_not_found(url: str) -> None:
+def test_other_source(ds: Dataset, url: str) -> None:
+    ds.path("a1", "fake").parent.mkdir(parents=True)
+    ds.path("a1", "fake").write_bytes(b"vocals")
+
+    track = json.load(urllib.request.urlopen(f"{url}/api/tracks/a1"))
+    assert track["sources"] == ["original", "fake"]
+    assert urllib.request.urlopen(f"{url}/audio/fake/a1.flac").read() == b"vocals"
+
+
+@pytest.mark.parametrize(
+    "path", ["/audio/original/zz.flac", "/audio/fake/a1.flac", "/audio/a1.flac"]
+)
+def test_not_found(url: str, path: str) -> None:
     with pytest.raises(urllib.error.HTTPError, match="404"):
-        urllib.request.urlopen(f"{url}/audio/zz.flac")
+        urllib.request.urlopen(url + path)
