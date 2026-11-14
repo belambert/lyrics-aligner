@@ -14,7 +14,7 @@ from lyrics_aligner.player import make_server
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
 # keep in step with align.ALIGNERS, which is slow to import
-Aligner = StrEnum("Aligner", {a: a for a in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
+Aligner = StrEnum("Aligner", {a: a for a in ("mms_fa", "w2v_bert", "sylla", "sylla_bg")})  # type: ignore[misc]
 
 
 @app.callback()

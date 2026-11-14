@@ -55,6 +55,7 @@ Lines with no letters, like `...`, are left untimed.
 | `mms_fa`   | [MMS_FA][mms] (torchaudio)                        | Speech                            | a-z and `'`, accents removed |
 | `w2v_bert` | [w2v-bert-2.0-music-lyrics-ctc][w2v] (MIT)        | Full music mixes                  | Accented letters kept        |
 | `sylla`    | [sylla-600m-v1][sylla] (GPL-3.0), lead-vocal head | Songs with human syllable timings | Accented letters kept        |
+| `sylla_bg` | Sylla's lead and background-vocal heads           | Songs with human syllable timings | Accented letters kept        |
 
 [mms]: https://docs.pytorch.org/audio/main/generated/torchaudio.pipelines.MMS_FA.html
 [w2v]: https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc
@@ -62,6 +63,8 @@ Lines with no letters, like `...`, are left untimed.
 
 `w2v_bert` and `sylla` also align the model's word separator `|` between words and
 at both ends, which the model was trained to use for vocals that aren't lyrics.
+`sylla_bg` aligns words in parentheses, which mark backing vocals in these lyrics,
+to the background head's letters, and the rest to the lead head's.
 
 `--star C` adds an optional garbage token between lines and at both ends, which can
 match any frame at a cost of `C` (in negative log-probability), so backing vocals

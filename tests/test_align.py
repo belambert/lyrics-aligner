@@ -3,7 +3,16 @@ from pathlib import Path
 import pytest
 import torch
 
-from lyrics_aligner.align import ALIGNERS, FRAME, SR, Ctc, align, ascii_words, viterbi
+from lyrics_aligner.align import (
+    ALIGNERS,
+    FRAME,
+    SR,
+    Ctc,
+    SyllaBg,
+    align,
+    ascii_words,
+    viterbi,
+)
 from lyrics_aligner.cli import Aligner
 
 SEC = FRAME / SR
@@ -105,3 +114,9 @@ def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert cache.exists()
     assert m(Path("t.flac"), ["a"], cache) == first == [(10 * SEC, 11 * SEC)]
     assert m.runs == 1
+
+
+def test_sylla_bg_times_parentheses_with_background_head() -> None:
+    m = SyllaBg.__new__(SyllaBg)  # skips downloading the vocabulary
+    m.labels = {"<blank>": 0, "|": 1, "a": 2, "h": 3, "o": 4}
+    assert m.words("Oh (ah-ah) oh (ah") == [[4, 3], [7, 8], [7, 8], [4, 3], [7, 8]]
