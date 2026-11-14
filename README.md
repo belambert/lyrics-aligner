@@ -89,6 +89,24 @@ or late.
 - **Predicted:** the share of lines that were timed at all.
 - **Median and mean |*d*|:** over timed lines.
 
+### Results
+
+| Run                    | Within 0.2s | 0.5s  | 1s    | 5s    | Median \|d\| | Mean \|d\| |
+|------------------------|-------------|-------|-------|-------|--------------|------------|
+| `sylla-original`       | 71.5%       | 90.0% | 94.9% | 98.8% | 0.12s        | 0.44s      |
+| `sylla-htdemucs_ft`    | 71.0%       | 89.7% | 95.0% | 98.8% | 0.13s        | 0.44s      |
+| `sylla-htdemucs`       | 70.3%       | 89.6% | 94.9% | 98.8% | 0.13s        | 0.46s      |
+| `w2v_bert-htdemucs`    | 61.4%       | 88.8% | 96.0% | 98.6% | 0.15s        | 0.48s      |
+| `w2v_bert-htdemucs_ft` | 61.4%       | 88.8% | 95.7% | 98.6% | 0.15s        | 0.50s      |
+| `w2v_bert-original`    | 61.1%       | 88.7% | 95.9% | 98.6% | 0.15s        | 0.45s      |
+| `mms_fa-htdemucs`      | 56.8%       | 80.8% | 88.0% | 94.4% | 0.16s        | 1.13s      |
+| `mms_fa-htdemucs_ft`   | 56.5%       | 80.6% | 87.9% | 94.6% | 0.16s        | 1.14s      |
+| `mms_fa-original`      | 55.1%       | 78.7% | 86.5% | 93.2% | 0.17s        | 1.52s      |
+
+The singing-trained models lead, and Sylla is most precise. Vocal separation helps
+only MMS_FA. A star token with a cost of 2 or 5 moved every score by under half a
+point, and a cost of 0.5 cost Sylla about 3 points within 0.2s.
+
 ## Playing
 
 Play tracks with their reference lyrics highlighted in time:
