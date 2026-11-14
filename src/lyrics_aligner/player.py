@@ -6,8 +6,10 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 
+from lyrics_aligner import alignments
 from lyrics_aligner.dataset import Dataset
 
 PAGE = files("lyrics_aligner") / "player.html"
@@ -15,18 +17,23 @@ CHUNK = 1 << 16
 
 
 def make_server(
-    ds: Dataset, host: str = "127.0.0.1", port: int = 8000
+    ds: Dataset,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    runs: Path = alignments.DIR,
 ) -> ThreadingHTTPServer:
     """Build a server for the player; call `serve_forever()` to run it."""
 
     class Bound(Handler):
         dataset = ds
+        runs_dir = runs
 
     return ThreadingHTTPServer((host, port), Bound)
 
 
 class Handler(BaseHTTPRequestHandler):
     dataset: Dataset
+    runs_dir: Path
 
     def do_GET(self) -> None:
         tracks = self.dataset.tracks
@@ -46,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
             ]
             self._json(summary)
         elif (m := re.fullmatch(r"/api/tracks/(\w+)", path)) and m[1] in tracks:
-            self._json(asdict(tracks[m[1]]) | {"sources": list(self.dataset.sources)})
+            self._track(m[1])
         elif (
             (m := re.fullmatch(r"/audio/(\w+)/(\w+)\.flac", path))
             and m[2] in tracks
@@ -55,6 +62,17 @@ class Handler(BaseHTTPRequestHandler):
             self._audio(m[2], m[1])
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _track(self, id: str) -> None:
+        # runs are reread on every request so new ones show up without a restart
+        runs = alignments.load_all(self.runs_dir)
+        self._json(
+            asdict(self.dataset.tracks[id])
+            | {
+                "sources": list(self.dataset.sources),
+                "alignments": {n: r[id] for n, r in runs.items() if id in r},
+            }
+        )
 
     def _audio(self, id: str, source: str) -> None:
         path = self.dataset.audio_path(id, source)
