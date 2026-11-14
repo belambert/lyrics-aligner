@@ -69,6 +69,12 @@ any frame at a cost of `C` (in negative log-probability), so backing vocals like
 quick checks. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
 and the others about 5.
 
+Each track's per-frame log-probabilities are cached in half precision under
+`.cache/lrc-bench/emissions/<aligner>/<source>/`, about 18MB a track for `w2v_bert`
+and `sylla`. Later runs with the same aligner and source, like a sweep over `--star`,
+reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignore
+the cache, or delete that folder after changing how emissions are computed.
+
 The timings are saved to `alignments/<aligner>[-star<C>]-<source>.json` (times only,
 no lyrics), replacing any earlier run with the same name.
 

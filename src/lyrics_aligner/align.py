@@ -3,7 +3,10 @@
 import json
 import re
 import unicodedata
+from collections.abc import Callable
+from functools import cached_property
 from pathlib import Path
+from typing import Any
 
 import soundfile as sf
 import torch
@@ -33,10 +36,30 @@ class Ctc:
         self.device = device
         self.star = star
 
-    def __call__(self, path: Path, lines: list[str]) -> list[Span | None]:
-        """Return each line's start and end in seconds, or None for lines with no letters."""
-        emis = self.emissions(load(path))
-        return align(emis, [self.words(ln) for ln in lines], self.sep, self.star)
+    def __call__(
+        self, path: Path, lines: list[str], cache: Path | None = None
+    ) -> list[Span | None]:
+        """Return each line's start and end in seconds, or None for lines with no letters.
+
+        With `cache`, the emissions are read from that file, or saved there.
+        """
+        if cache and cache.exists():
+            emis = torch.load(cache)
+        else:
+            # half precision halves the cache, and rounding fresh ones too keeps runs alike
+            emis = self.emissions(load(path)).half()
+            if cache:
+                cache.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache.with_name(f".{cache.name}.tmp")
+                torch.save(emis, tmp)
+                tmp.replace(cache)
+        words = [self.words(ln) for ln in lines]
+        return align(emis.float(), words, self.sep, self.star)
+
+    @cached_property
+    def model(self) -> torch.nn.Module:
+        """The network, loaded on first use so cached runs skip it."""
+        return self.load().to(self.device).eval()
 
     @torch.inference_mode()
     def emissions(self, wav: torch.Tensor) -> torch.Tensor:
@@ -48,6 +71,10 @@ class Ctc:
             lo = (s - a) // FRAME
             out.append(e[lo : lo + WINDOW // FRAME].float().cpu())
         return torch.cat(out).log_softmax(-1)
+
+    def load(self) -> torch.nn.Module:
+        """Return the network."""
+        raise NotImplementedError
 
     def logits(self, wav: torch.Tensor) -> torch.Tensor:
         """Return a window's per-frame logits."""
@@ -67,9 +94,13 @@ class MmsFa(Ctc):
         from torchaudio.pipelines import MMS_FA
 
         super().__init__(device, star)
-        # its own star column is free (log-prob 0), so we add a tunable one instead
-        self.model = MMS_FA.get_model(with_star=False).to(device).eval()
         self.labels = MMS_FA.get_dict(star=None)
+
+    def load(self) -> torch.nn.Module:
+        from torchaudio.pipelines import MMS_FA
+
+        # its own star column is free (log-prob 0), so we add a tunable one instead
+        return MMS_FA.get_model(with_star=False)
 
     def logits(self, wav: torch.Tensor) -> torch.Tensor:
         return self.model(wav[None].to(self.device))[0][0]
@@ -86,15 +117,24 @@ class W2vBert(Ctc):
 
     def __init__(self, device: str, star: float | None = None) -> None:
         from huggingface_hub import hf_hub_download
-        from transformers import AutoFeatureExtractor, Wav2Vec2BertForCTC
 
         super().__init__(device, star)
-        self.features = AutoFeatureExtractor.from_pretrained(self.repo)
-        self.model = Wav2Vec2BertForCTC.from_pretrained(self.repo).to(device).eval()  # type: ignore[arg-type]
         self.labels = json.loads(
             Path(hf_hub_download(self.repo, "vocab.json")).read_text()
         )
         self.sep = self.labels["|"]  # also absorbs ad-libs and humming, per the card
+
+    def load(self) -> torch.nn.Module:
+        from transformers import Wav2Vec2BertForCTC
+
+        return Wav2Vec2BertForCTC.from_pretrained(self.repo)
+
+    @cached_property
+    def features(self) -> Callable[..., Any]:
+        """The model's log-mel feature extractor."""
+        from transformers import AutoFeatureExtractor
+
+        return AutoFeatureExtractor.from_pretrained(self.repo)
 
     def logits(self, wav: torch.Tensor) -> torch.Tensor:
         x = self.features(wav.numpy(), sampling_rate=SR, return_tensors="pt")
