@@ -5,6 +5,6 @@
 #SBATCH --mem=16G
 #SBATCH --time=1:00:00
 #SBATCH --output=logs/%x-%j.log
+source ~/.profile  # for HF_TOKEN; before strict mode, which it trips
 set -euo pipefail
-source ~/.profile  # for HF_TOKEN
 exec uv run lyrics-aligner align "$@"
