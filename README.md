@@ -4,6 +4,10 @@ Experiments with lyrics-to-audio forced alignment, evaluated on
 [LRC-Bench Audio](https://huggingface.co/datasets/blambert/lrc-bench-audio): 55
 recordings with line-level timings checked by ear.
 
+The aligners can also be used as a library in other projects; see
+[Use as a Library](#use-as-a-library). [docs/architecture.md](docs/architecture.md)
+describes how the code is organized.
+
 ## Setup
 
     uv sync
@@ -23,13 +27,13 @@ separate Hugging Face dataset, downloaded the first time its audio is needed:
 | `htdemucs_ft` | [lrc-bench-vocals-htdemucs-ft](https://huggingface.co/datasets/blambert/lrc-bench-vocals-htdemucs-ft) | Fine-tuned Demucs vocals | 773MB |
 
 To add a source, upload a dataset with the same columns and add it to `SOURCES` in
-`src/lyrics_aligner/dataset.py`.
+`src/lyrics_aligner/bench/dataset.py`.
 
 Each track's audio is extracted to `.cache/lrc-bench/<source>/<track id>.flac` on
 first use, and read from there afterwards. In code:
 
 ```python
-from lyrics_aligner.dataset import Dataset
+from lyrics_aligner.bench.dataset import Dataset
 
 ds = Dataset()
 for id, track in ds.tracks.items():
@@ -133,6 +137,28 @@ open a track, without restarting the player.
 
 The recordings are copyrighted and for private research use, so the player only
 listens on `127.0.0.1`.
+
+## Use as a Library
+
+The aligners are in `lyrics_aligner.align` and don't need the benchmark's
+dependencies. Install from git without extras:
+
+    uv add git+https://github.com/belambert/lyrics-aligner
+
+```python
+from pathlib import Path
+
+from lyrics_aligner.align import Sylla, pick_device  # or MmsFa, W2vBert
+
+aligner = Sylla(pick_device())
+spans = aligner(Path("song.flac"), ["First line", "Second line", "..."])
+# [(start, end), (start, end), None], in seconds
+```
+
+`audio` can also be a mono waveform tensor at 16kHz. Lines with no letters are left
+as `None`. Pass `cache=Path(...)` to save the model's emissions and reuse them on
+the next call. The benchmark tooling (`lyrics_aligner.bench`) needs the `bench`
+extra: `lyrics-aligner[bench]`.
 
 ## Development
 

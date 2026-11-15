@@ -6,15 +6,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from lyrics_aligner.dataset import Track
+from lyrics_aligner.bench.dataset import Track
+
+if TYPE_CHECKING:  # align imports torch, which is slow
+    from lyrics_aligner.align import Span
 
 DIR = Path("alignments")
 WITHIN = (0.2, 0.5, 1.0, 5.0)  # error thresholds in seconds
 
-Span = tuple[float, float]
 # track id -> each line's (start, end), or None where it wasn't timed
-Timings = Mapping[str, list[Span | None]]
+type Timings = Mapping[str, list[Span | None]]
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,7 @@ def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
     return path
 
 
-def load_all(dir: Path = DIR) -> dict[str, dict[str, list[Span | None]]]:
+def load_all(dir: Path = DIR) -> "dict[str, dict[str, list[Span | None]]]":
     """Return every saved run's timings, by run name."""
     runs = {}
     for f in sorted(dir.glob("*.json")):

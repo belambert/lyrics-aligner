@@ -2,7 +2,7 @@ from pathlib import Path
 
 from conftest import AUDIO
 
-from lyrics_aligner.dataset import Dataset
+from lyrics_aligner.bench.dataset import Dataset
 
 
 def test_tracks(ds: Dataset) -> None:

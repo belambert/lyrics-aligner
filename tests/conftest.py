@@ -4,7 +4,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from lyrics_aligner.dataset import Dataset
+from lyrics_aligner.bench.dataset import Dataset
 
 AUDIO = {"original": bytes(range(256)) * 4, "vocals": b"just the vocals"}
 

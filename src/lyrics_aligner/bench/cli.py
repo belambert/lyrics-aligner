@@ -7,9 +7,9 @@ from typing import Annotated
 
 import typer
 
-from lyrics_aligner import alignments
-from lyrics_aligner.dataset import SOURCES, Dataset
-from lyrics_aligner.player import make_server
+from lyrics_aligner.bench import runs
+from lyrics_aligner.bench.dataset import SOURCES, Dataset
+from lyrics_aligner.bench.player import make_server
 
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
@@ -86,8 +86,8 @@ def align(
         [model.name, *([f"star{star:g}"] if star is not None else []), source.value]
     )
     if limit is None:
-        path = alignments.save(
+        path = runs.save(
             name, timings, aligner=model.name, source=source.value, star=star
         )
         typer.echo(f"Saved {path}")
-    typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
+    typer.echo(f"{name}: {runs.score(ds.tracks, timings)}")

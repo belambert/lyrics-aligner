@@ -9,10 +9,10 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from lyrics_aligner import alignments
-from lyrics_aligner.dataset import Dataset
+from lyrics_aligner.bench.dataset import Dataset
+from lyrics_aligner.bench.runs import DIR, load_all
 
-PAGE = files("lyrics_aligner") / "player.html"
+PAGE = files("lyrics_aligner.bench") / "player.html"
 CHUNK = 1 << 16
 
 
@@ -20,7 +20,7 @@ def make_server(
     ds: Dataset,
     host: str = "127.0.0.1",
     port: int = 8000,
-    runs: Path = alignments.DIR,
+    runs: Path = DIR,
 ) -> ThreadingHTTPServer:
     """Build a server for the player; call `serve_forever()` to run it."""
 
@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _track(self, id: str) -> None:
         # runs are reread on every request so new ones show up without a restart
-        runs = alignments.load_all(self.runs_dir)
+        runs = load_all(self.runs_dir)
         self._json(
             asdict(self.dataset.tracks[id])
             | {

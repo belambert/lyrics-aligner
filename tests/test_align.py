@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from lyrics_aligner.align import ALIGNERS, FRAME, SR, Ctc, align, ascii_words
-from lyrics_aligner.cli import Aligner
+from lyrics_aligner.bench.cli import Aligner
 
 SEC = FRAME / SR
 
@@ -78,3 +78,11 @@ def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert cache.exists()
     assert m(Path("t.flac"), ["a"], cache) == first == [(10 * SEC, 11 * SEC)]
     assert m.runs == 1
+
+
+def test_aligns_a_waveform(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_load(path: Path) -> torch.Tensor:
+        raise AssertionError("a waveform shouldn't be loaded")
+
+    monkeypatch.setattr("lyrics_aligner.align.load", no_load)
+    assert Fake()(torch.zeros(SR), ["a"]) == [(10 * SEC, 11 * SEC)]

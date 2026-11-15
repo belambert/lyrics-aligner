@@ -1,1 +1,1 @@
-"""Align lyrics to Spotify tracks and publish the synced lyrics to LRCLIB."""
+"""Time lyric lines in audio by CTC forced alignment."""

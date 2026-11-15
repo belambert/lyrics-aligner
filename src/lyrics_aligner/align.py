@@ -12,8 +12,6 @@ import soundfile as sf
 import torch
 import torchaudio.functional as AF
 
-from lyrics_aligner.alignments import Span
-
 SR = 16_000
 FRAME = 320  # samples per emission frame (20ms)
 WINDOW, CONTEXT = 30 * SR, 2 * SR  # chunking keeps memory flat on long songs
@@ -22,6 +20,7 @@ SPELLINGS = str.maketrans(
     {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d", "’": "'"}
 )
 
+Span = tuple[float, float]  # a line's start and end, in seconds
 Words = list[list[int]]  # a line's words, each as token ids
 
 
@@ -37,17 +36,19 @@ class Ctc:
         self.star = star
 
     def __call__(
-        self, path: Path, lines: list[str], cache: Path | None = None
+        self, audio: Path | torch.Tensor, lines: list[str], cache: Path | None = None
     ) -> list[Span | None]:
         """Return each line's start and end in seconds, or None for lines with no letters.
 
-        With `cache`, the emissions are read from that file, or saved there.
+        `audio` is a file, or a mono waveform at 16kHz. With `cache`, the emissions
+        are read from that file, or saved there.
         """
         if cache and cache.exists():
             emis = torch.load(cache)
         else:
             # half precision halves the cache, and rounding fresh ones too keeps runs alike
-            emis = self.emissions(load(path)).half()
+            wav = load(audio) if isinstance(audio, Path) else audio
+            emis = self.emissions(wav).half()
             if cache:
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 tmp = cache.with_name(f".{cache.name}.tmp")
