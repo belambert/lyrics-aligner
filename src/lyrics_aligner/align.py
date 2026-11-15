@@ -72,11 +72,7 @@ class Ctc:
             e = self.logits(wav[a : s + WINDOW + CONTEXT])
             lo = (s - a) // FRAME
             out.append(e[lo : lo + WINDOW // FRAME].float().cpu())
-        return self.normalize(torch.cat(out))
-
-    def normalize(self, logits: torch.Tensor) -> torch.Tensor:
-        """Turn logits into log-probabilities."""
-        return logits.log_softmax(-1)
+        return torch.cat(out).log_softmax(-1)
 
     def load(self) -> torch.nn.Module:
         """Return the network."""
@@ -167,47 +163,7 @@ class Sylla(W2vBert):
     repo = "radiant-lyrics/sylla-600m-v1"
 
 
-class SyllaBg(Sylla):
-    """Sylla with its background-vocal head too, which times words in parentheses.
-
-    Its emissions are the lead head's log-probabilities, then the background head's.
-    """
-
-    name = "sylla_bg"
-
-    @cached_property
-    def bg_head(self) -> torch.nn.Module:
-        """The background-vocal head, over the model's last hidden states."""
-        from huggingface_hub import hf_hub_download
-        from safetensors.torch import load_file
-
-        weights = load_file(hf_hub_download(self.repo, "bg_head.safetensors"))
-        head = torch.nn.Linear(weights["weight"].shape[1], len(self.labels))
-        head.load_state_dict(weights)
-        return head.to(self.device).eval()
-
-    def logits(self, wav: torch.Tensor) -> torch.Tensor:
-        x = self.features(wav.numpy(), sampling_rate=SR, return_tensors="pt")
-        out = self.model(**x.to(self.device), output_hidden_states=True)
-        bg = self.bg_head(out.hidden_states[-1])
-        return torch.cat([out.logits[0], bg[0]], -1)
-
-    def normalize(self, logits: torch.Tensor) -> torch.Tensor:
-        n = len(self.labels)
-        return torch.cat(
-            [logits[:, :n].log_softmax(-1), logits[:, n:].log_softmax(-1)], -1
-        )
-
-    def words(self, line: str) -> Words:
-        n = len(self.labels)
-        words = []
-        for part in re.split(r"(\([^)]*\)?)", line):
-            ws = super().words(part)
-            words += [[t + n for t in w] for w in ws] if part.startswith("(") else ws
-        return words
-
-
-ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla, SyllaBg)}
+ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla)}
 
 
 def align(
