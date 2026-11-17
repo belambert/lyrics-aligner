@@ -3,7 +3,15 @@ from pathlib import Path
 import pytest
 import torch
 
-from lyrics_aligner.align import ALIGNERS, FRAME, SR, Ctc, align, ascii_words
+from lyrics_aligner.align import (
+    ALIGNERS,
+    FRAME,
+    SR,
+    Ctc,
+    align,
+    ascii_words,
+    viterbi,
+)
 from lyrics_aligner.cli import Aligner
 
 SEC = FRAME / SR
@@ -44,6 +52,33 @@ def test_align_with_sep_and_star() -> None:
     emis[:9] = torch.tensor([-5.0, -5.0, -5.0, -5.0])
     times = align(emis, [[[1], [2]]], sep=3, star=1.0)
     assert times[0] == pytest.approx((10 * SEC, 14 * SEC))
+
+
+def test_align_with_star_between_words() -> None:
+    # frames 13-19 are singing between the words that's in neither
+    emis = emissions({10: 1, 20: 2}, labels=3)
+    emis[13:20] = torch.tensor([-5.0, -5.0, -5.0])
+    times = align(emis, [[[1], [2]]], star=1.0, star_words=True)
+    assert times[0] == pytest.approx((10 * SEC, 21 * SEC))
+
+
+def test_viterbi_with_ties() -> None:
+    # torchaudio's forced_align puts the leading 3 at frame 10 and "a" at 13 here
+    emis = emissions({10: 1, 20: 2})
+    emis[13:20] = -5.0
+    emis = torch.cat([emis, torch.full((30, 1), -1.0)], 1)
+    frames = viterbi(emis, [3, 1, 3, 2, 3], [False] * 5).tolist()
+    assert frames.index(1) == 10
+    assert frames.index(3) == 20
+
+
+def test_viterbi_skips_optional_tokens() -> None:
+    # "a" and "b" are back to back, so the optional 3 between them takes no frames
+    emis = emissions({10: 1, 11: 2})
+    emis = torch.cat([emis, torch.full((30, 1), -1.0)], 1)
+    assert viterbi(emis, [1, 3, 2], [False, True, False]).tolist() == (
+        [-1] * 10 + [0, 2] + [-1] * 18
+    )
 
 
 def test_align_no_letters() -> None:

@@ -45,7 +45,9 @@ the result:
     uv run lyrics-aligner align --aligner mms_fa --source htdemucs
 
 Each is a CTC letter model: a line's letters are force-aligned to the model's
-per-frame letter probabilities, and the line runs from its first letter to its last.
+per-frame letter probabilities by Viterbi search, and the line runs from its first
+letter to its last. The search is our own, not torchaudio's `forced_align`, which
+can return a worse path than the best when scores tie, and can't skip tokens.
 Lines with no letters, like `...`, are left untimed.
 
 | Aligner    | Model                                             | Trained on                        | Letters                      |
@@ -61,9 +63,10 @@ Lines with no letters, like `...`, are left untimed.
 `w2v_bert` and `sylla` also align the model's word separator `|` between words and
 at both ends, which the model was trained to use for vocals that aren't lyrics.
 
-`--star C` adds a garbage token between lines and at both ends, which can match
-any frame at a cost of `C` (in negative log-probability), so backing vocals like
-"do-do-do" don't have to be pinned to lyric letters. It works with any aligner.
+`--star C` adds an optional garbage token between lines and at both ends, which can
+match any frame at a cost of `C` (in negative log-probability), so backing vocals
+like "do-do-do" don't have to be pinned to lyric letters. With `--star-words` it
+goes between every word instead. It works with any aligner.
 
 `--limit N` aligns only the first `N` tracks and scores them without saving, for
 quick checks. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
@@ -75,7 +78,7 @@ and `sylla`. Later runs with the same aligner and source, like a sweep over `--s
 reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignore
 the cache, or delete that folder after changing how emissions are computed.
 
-The timings are saved to `alignments/<aligner>[-star<C>]-<source>.json` (times only,
+The timings are saved to `alignments/<aligner>[-star<C>[-words]]-<source>.json` (times only,
 no lyrics), replacing any earlier run with the same name.
 
 ### On a Slurm GPU Machine
@@ -97,21 +100,27 @@ or late.
 
 ### Results
 
-| Run                    | Within 0.2s | 0.5s  | 1s    | 5s    | Median \|d\| | Mean \|d\| |
-|------------------------|-------------|-------|-------|-------|--------------|------------|
-| `sylla-original`       | 71.5%       | 90.0% | 94.9% | 98.8% | 0.12s        | 0.44s      |
-| `sylla-htdemucs_ft`    | 71.0%       | 89.7% | 95.0% | 98.8% | 0.13s        | 0.44s      |
-| `sylla-htdemucs`       | 70.3%       | 89.6% | 94.9% | 98.8% | 0.13s        | 0.46s      |
-| `w2v_bert-htdemucs`    | 61.4%       | 88.8% | 96.0% | 98.6% | 0.15s        | 0.48s      |
-| `w2v_bert-htdemucs_ft` | 61.4%       | 88.8% | 95.7% | 98.6% | 0.15s        | 0.50s      |
-| `w2v_bert-original`    | 61.1%       | 88.7% | 95.9% | 98.6% | 0.15s        | 0.45s      |
-| `mms_fa-htdemucs`      | 56.8%       | 80.8% | 88.0% | 94.4% | 0.16s        | 1.13s      |
-| `mms_fa-htdemucs_ft`   | 56.5%       | 80.6% | 87.9% | 94.6% | 0.16s        | 1.14s      |
-| `mms_fa-original`      | 55.1%       | 78.7% | 86.5% | 93.2% | 0.17s        | 1.52s      |
+| Run                             | Within 0.2s | 0.5s  | 1s    | 5s    | Median \|d\| | Mean \|d\| |
+|---------------------------------|-------------|-------|-------|-------|--------------|------------|
+| `sylla-star1-words-original`    | 71.7%       | 90.8% | 96.1% | 98.8% | 0.12s        | 0.43s      |
+| `sylla-star1-words-htdemucs_ft` | 71.5%       | 90.9% | 96.3% | 99.2% | 0.13s        | 0.31s      |
+| `sylla-original`                | 71.5%       | 90.0% | 94.9% | 98.8% | 0.12s        | 0.44s      |
+| `sylla-star1-words-htdemucs`    | 71.2%       | 90.7% | 96.2% | 99.3% | 0.13s        | 0.33s      |
+| `sylla-htdemucs_ft`             | 70.9%       | 89.6% | 94.8% | 98.8% | 0.13s        | 0.45s      |
+| `sylla-htdemucs`                | 70.3%       | 89.6% | 94.9% | 98.8% | 0.13s        | 0.46s      |
+| `w2v_bert-htdemucs`             | 61.4%       | 88.8% | 96.0% | 98.6% | 0.15s        | 0.48s      |
+| `w2v_bert-htdemucs_ft`          | 61.4%       | 88.8% | 95.7% | 98.6% | 0.15s        | 0.50s      |
+| `w2v_bert-original`             | 61.1%       | 88.7% | 95.9% | 98.6% | 0.15s        | 0.45s      |
+| `mms_fa-htdemucs`               | 56.7%       | 80.8% | 88.0% | 94.4% | 0.16s        | 1.13s      |
+| `mms_fa-htdemucs_ft`            | 56.5%       | 80.6% | 87.9% | 94.6% | 0.16s        | 1.14s      |
+| `mms_fa-original`               | 55.1%       | 78.7% | 86.5% | 93.2% | 0.17s        | 1.52s      |
 
 The singing-trained models lead, and Sylla is most precise. Vocal separation helps
-only MMS_FA. A star token with a cost of 2 or 5 moved every score by under half a
-point, and a cost of 0.5 cost Sylla about 3 points within 0.2s.
+only MMS_FA. A star between words with a cost of about 0.75 to 1 helps Sylla
+slightly, mostly by cutting larger misses; costs of 0.5 or less eat real singing,
+and 2 or more change little. The star does nothing for MMS_FA or w2v_bert, between
+lines or between words, probably because blank already absorbs unlisted singing
+for them, while Sylla holds each letter for as long as it's sung.
 
 ## Playing
 

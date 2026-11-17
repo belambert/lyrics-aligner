@@ -56,6 +56,9 @@ def align(
             help="Add a garbage token between lines with this cost per frame."
         ),
     ] = None,
+    star_words: Annotated[
+        bool, typer.Option(help="Put the garbage token between words instead.")
+    ] = False,
     limit: Annotated[
         int | None, typer.Option(help="Only align this many tracks, without saving.")
     ] = None,
@@ -69,7 +72,7 @@ def align(
     from lyrics_aligner.align import ALIGNERS, pick_device
 
     ds = Dataset()
-    model = ALIGNERS[aligner.value](device or pick_device(), star)
+    model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
     tracks = dict(list(ds.tracks.items())[:limit])
     timings = {}
     t0 = time.monotonic()
@@ -83,11 +86,21 @@ def align(
         )
 
     name = "-".join(
-        [model.name, *([f"star{star:g}"] if star is not None else []), source.value]
+        [
+            model.name,
+            *([f"star{star:g}"] if star is not None else []),
+            *(["words"] if star is not None and star_words else []),
+            source.value,
+        ]
     )
     if limit is None:
         path = alignments.save(
-            name, timings, aligner=model.name, source=source.value, star=star
+            name,
+            timings,
+            aligner=model.name,
+            source=source.value,
+            star=star,
+            star_words=star_words,
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
