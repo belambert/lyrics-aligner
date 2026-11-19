@@ -8,14 +8,13 @@ import pytest
 from conftest import AUDIO
 
 from lyrics_aligner import alignments
-from lyrics_aligner.dataset import Dataset
 from lyrics_aligner.inspect import make_server, parse_range
 
 
 @pytest.fixture
-def url(ds: Dataset, tmp_path: Path) -> Iterator[str]:
+def url(tmp_path: Path) -> Iterator[str]:
     alignments.save("mms_fa-vocals", {"a1": [(1.1, 2.4)]}, tmp_path / "runs")
-    srv = make_server(ds, port=0, runs=tmp_path / "runs")
+    srv = make_server(port=0, runs=tmp_path / "runs")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_port}"
     srv.shutdown()

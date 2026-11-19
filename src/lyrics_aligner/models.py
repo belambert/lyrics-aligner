@@ -28,6 +28,7 @@ FRAME = 320  # samples per emission frame (20ms)
 # audio goes through a model in windows, so memory stays flat on long songs, with
 # context either side so frames at a window's edge still hear their neighbors
 WINDOW, CONTEXT = 30 * SR, 2 * SR
+EMISSIONS = Path(".cache/lrc-bench/emissions")
 # letters that NFKD doesn't reduce to a-z
 SPELLINGS = str.maketrans(
     {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d", "’": "'"}
@@ -54,6 +55,10 @@ class Ctc:
         words = [self.words(line) for line in lines]
         spans = viterbi.align(emissions.float(), words, self.sep, self.config)
         return [None if span is None else seconds(span) for span in spans]
+
+    def cache_path(self, audio: str, id: str) -> Path:
+        """Return where this model's emissions for a track's `audio` are cached."""
+        return EMISSIONS / self.name / audio / f"{id}.pt"
 
     def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:
         """Return the audio's emissions in half precision, from `cache` if it exists."""
