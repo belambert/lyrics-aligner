@@ -3,6 +3,7 @@
 import time
 import webbrowser
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -40,6 +41,22 @@ def inspect(
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+
+
+@app.command()
+def score(
+    dir: Annotated[
+        Path, typer.Option(help="Folder of saved runs to score.")
+    ] = alignments.DIR,
+) -> None:
+    """Score every saved run and print the README's Markdown results table."""
+    runs = alignments.load_all(dir)
+    if not runs:
+        typer.echo(f"No runs in {dir}/", err=True)
+        raise typer.Exit(1)
+    ds = Dataset()  # reference lines only; no audio is extracted
+    scores = {name: alignments.score(ds.tracks, t) for name, t in runs.items()}
+    typer.echo(alignments.table(scores))
 
 
 @app.command()
