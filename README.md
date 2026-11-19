@@ -46,8 +46,9 @@ the result:
 
 Each is a CTC letter model: a line's letters are force-aligned to the model's
 per-frame letter probabilities by Viterbi search, and the line runs from its first
-letter to its last. The search is our own, not torchaudio's `forced_align`, which
-can return a worse path than the best when scores tie, and can't skip tokens.
+letter to its last, as does each of its words. The search is our own, not
+torchaudio's `forced_align`, which can return a worse path than the best when
+scores tie, and can't skip tokens.
 Lines with no letters, like `...`, are left untimed.
 
 | Aligner    | Model                                             | Trained on                        | Letters                      |
@@ -80,7 +81,11 @@ reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignor
 the cache, or delete that folder after changing how emissions are computed.
 
 The timings are saved to `alignments/<aligner>[-star<C>[-words]]-<source>.json` (times only,
-no lyrics), replacing any earlier run with the same name.
+no lyrics), replacing any earlier run with the same name. Each run file has every
+line's start and end under `tracks`, then every word's under `words`, for each
+line in order. The words are the aligner's own: ones it has no letters for, like
+numbers for `mms_fa`, are left out. Only lines are scored, since the dataset has
+only line timings; runs saved before word timings have only `tracks`.
 
 ### On a Slurm GPU Machine
 

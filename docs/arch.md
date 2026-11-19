@@ -16,15 +16,15 @@ does three things:
 3. **Inspect** tracks in a local web player that highlights lyrics in time,
    against either the reference or any saved alignment run.
 
-The whole package is about 850 lines of Python plus a 250-line HTML page:
+The whole package is about 900 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 129   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
-| `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 90    | Naming, saving, loading and scoring alignment runs.          |
+| `models.py`     | 219   | CTC models, emission caching, text normalization, audio.     |
+| `viterbi.py`    | 202   | Viterbi search, line and word frame spans; no audio.         |
+| `alignments.py` | 121   | Naming, saving, loading and scoring alignment runs.          |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
 
@@ -149,7 +149,7 @@ classDiagram
         star: float | None
         star_words: bool
         model: nn.Module
-        __call__(path, lines, cache) list~Span | None~
+        __call__(path, lines, cache) line and word spans
         cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
@@ -179,12 +179,13 @@ classDiagram
 
 Key aliases:
 
-| Alias       | Definition                       | Meaning                                            |
-|-------------|----------------------------------|----------------------------------------------------|
-| `Span`      | `tuple[float, float]`            | A line's start and end in seconds.                 |
-| `Timings`   | `Mapping[str, list[Span\|None]]` | Track id to each line's span, or None if untimed.  |
-| `Words`     | `list[list[int]]`                | A line's words, each as model token ids.           |
-| `FrameSpan` | `tuple[int, int]`                | A line's first frame and the frame after its last. |
+| Alias         | Definition                             | Meaning                                                    |
+|---------------|----------------------------------------|------------------------------------------------------------|
+| `Span`        | `tuple[float, float]`                  | A line's or word's start and end in seconds.               |
+| `Timings`     | `Mapping[str, list[Span\|None]]`       | Track id to each line's span, or None if untimed.          |
+| `WordTimings` | `Mapping[str, list[list[Span\|None]]]` | Track id to each line's words' spans.                      |
+| `Words`       | `list[list[int]]`                      | A line's words, each as model token ids.                   |
+| `FrameSpan`   | `tuple[int, int]`                      | A line's or word's first frame and the one after its last. |
 
 `Ctc` is a template-method base class. Subclasses supply `labels` (and `sep`,
 if they have one) plus three hooks (`load`, `logits`, `words`), and the base
@@ -227,11 +228,11 @@ sequenceDiagram
         end
         M->>M: words() per line
         M->>A: align(emissions, words, sep, star, star_words)
-        A-->>M: list[FrameSpan | None]
-        M-->>C: list[Span | None] (frames to seconds)
+        A-->>M: Alignment(lines, words) in frames
+        M-->>C: line and word spans in seconds
     end
     opt unless --no-save
-        C->>R: save(name, timings, **meta)
+        C->>R: save(name, timings, words, **meta)
     end
     C->>R: score(tracks, timings)
     C-->>U: print Score
@@ -243,8 +244,9 @@ is never loaded and a sweep over `--star` takes seconds.
 ### Inside `viterbi.align`
 
 `align` turns the lines into one flat token sequence (`token_sequence`), runs
-Viterbi, then maps frames back to lines (`line_spans`). Spans stay in frames,
-so `viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds.
+Viterbi, then maps frames back to lines (`line_spans`) and to each line's words
+(`word_spans`), returned together as an `Alignment`. Spans stay in frames, so
+`viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds.
 With `sep` (w2v_bert and Sylla) and `--star 1 --star-words`, two lines
 `["hi"]` and `["yo", "yo"]` become:
 
@@ -252,12 +254,14 @@ With `sep` (w2v_bert and Sylla) and `--star 1 --star-words`, two lines
  |  *  h i  |  *  y o  |  *  y o  |  *
  ── ─  ─ ─  ── ─  ─ ─  ── ─  ─ ─  ── ─
  -1 -1 0 0  -1 -1 1 1  -1 -1 1 1  -1 -1   <- owner (line index, or NO_LINE)
+ -1 -1 0 0  -1 -1 0 0  -1 -1 1 1  -1 -1   <- word owner (word in its line, or NO_LINE)
 ```
 
 `*` is the garbage column appended to the emissions with a constant
 log-probability of `-star`. It is marked optional, so Viterbi may skip it. A
 line's span runs from the first frame on one of its letters to the end of the
-last.
+last, and so does each word's, from its own letters. Lines and words with no
+letters are untimed.
 
 The CTC state graph interleaves blanks with tokens (token `k` is state
 `2k+1`). `allowed_steps` precomputes which states may be entered by a step of
@@ -329,8 +333,25 @@ alignments/                           # committed
 ~/.cache/huggingface/                 # parquet shards and model weights
 ```
 
-A run file holds the run's settings, a `created` timestamp and `tracks`, one
-track per line for readable diffs, with no lyrics.
+A run file holds the run's settings, a `created` timestamp, `tracks` with each
+line's span and then `words` with each line's words' spans, one track per line
+for readable diffs, with no lyrics:
+
+```text
+{"aligner": "mms_fa", "source": "htdemucs", ..., "created": "...", "tracks": {
+  "<track id>": [[1.0, 2.5], null, ...],
+  ...
+}, "words": {
+  "<track id>": [[[1.0, 1.4], [1.5, 2.5]], [], ...],
+  ...
+}}
+```
+
+The words are the aligner's own (`Ctc.words`), so a word it has no letters for,
+like `42` for `mms_fa`, is left out, and a line with no letters has no words.
+`load_all` reads only `tracks`, so runs saved before word timings still load;
+`load_words` returns the word timings of the runs that have them. Nothing scores
+words yet, since the dataset has only line timings.
 
 ## Testing and CI
 
@@ -338,8 +359,8 @@ track per line for readable diffs, with no lyrics.
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
 | `test_models.py`      | Text normalization, the aligner list, emission cache.                |
-| `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
-| `test_alignments.py`  | Scoring and the save/load round trip.                                |
+| `test_viterbi.py`     | `align` line and word spans, Viterbi ties and skips, allowed steps.  |
+| `test_alignments.py`  | Scoring and the save/load round trip, with and without words.        |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
@@ -387,9 +408,6 @@ Roughly in order of value for the effort.
 - **Score line ends and per-track breakdowns.** Only start errors are scored.
   End error and a per-track table, sorted by worst miss, would show where the
   remaining 1 to 5 second misses come from.
-- **Keep word timings.** `align` already knows every letter's frames, so it can
-  return word spans at almost no cost. That enables word-level evaluation later
-  and word highlighting in the inspect page.
 
 ### Performance
 
