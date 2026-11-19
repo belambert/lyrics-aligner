@@ -23,13 +23,13 @@ def main() -> None:
 
 
 @app.command()
-def play(
+def inspect(
     port: Annotated[int, typer.Option(help="Port to serve on.")] = 8000,
     open_browser: Annotated[
         bool, typer.Option("--open/--no-open", help="Open a browser.")
     ] = True,
 ) -> None:
-    """Play tracks with their reference lyrics highlighted in time."""
+    """Check timings by ear: play tracks with the reference or a run highlighted."""
     srv = make_server(Dataset(), port=port)
     url = f"http://127.0.0.1:{srv.server_port}/"
     typer.echo(f"Serving {url} (Ctrl-C to stop)")

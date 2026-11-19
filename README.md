@@ -122,11 +122,11 @@ and 2 or more change little. The star does nothing for MMS_FA or w2v_bert, betwe
 lines or between words, probably because blank already absorbs unlisted singing
 for them, while Sylla holds each letter for as long as it's sung.
 
-## Playing
+## Inspecting
 
-Play tracks with their reference lyrics highlighted in time:
+Check timings by ear in a player that highlights each lyric line in time:
 
-    uv run lyrics-aligner play
+    uv run lyrics-aligner inspect
 
 This opens a local player in your browser. Pick a track from the list, click a line
 to jump to it, and use the keyboard to get around: space plays and pauses, ←/→ skip
