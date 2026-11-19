@@ -357,9 +357,6 @@ Roughly in order of value for the effort.
 - **Record more in run files.** Runs store aligner, source and star settings,
   but not the code commit, model revision or device. Adding `git rev-parse
   HEAD` and the revision makes old runs explainable.
-- **Fix the stale package docstring.** `__init__.py` still says "Align lyrics
-  to Spotify tracks and publish the synced lyrics to LRCLIB", from before the
-  restart.
 
 ### Evaluation
 
