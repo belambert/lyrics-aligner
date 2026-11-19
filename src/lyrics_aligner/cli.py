@@ -2,6 +2,8 @@
 
 import time
 import webbrowser
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated
 
@@ -12,6 +14,8 @@ from lyrics_aligner.dataset import SOURCES, Dataset, Track
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
+    import torch
+
     from lyrics_aligner.models import Ctc
 
 app = typer.Typer(no_args_is_help=True)
@@ -115,16 +119,38 @@ def align(
 def align_tracks(
     ds: Dataset, model: "Ctc", tracks: list[Track], source: str, cache: bool
 ) -> dict[str, list[alignments.Span | None]]:
-    """Time each track's lines against its audio from `source`, printing progress."""
+    """Time each track's lines against its audio from `source`, printing progress.
+
+    The next track's emissions are computed while this one's are searched.
+    """
+
+    def emissions(track: Track) -> "torch.Tensor":
+        audio = ds.audio_path(track.id, source)
+        path = ds.cache / "emissions" / model.name / source / f"{track.id}.pt"
+        return model.cached_emissions(audio, path if cache else None)
+
     timings = {}
     start = time.monotonic()
-    for i, track in enumerate(tracks, 1):
-        audio = ds.audio_path(track.id, source)
-        emissions = ds.cache / "emissions" / model.name / source / f"{track.id}.pt"
-        lines = [line.text for line in track.lines]
-        timings[track.id] = model(audio, lines, emissions if cache else None)
+    for i, (track, emis) in enumerate(zip(tracks, ahead(emissions, tracks)), 1):
+        timings[track.id] = model.spans(emis, [line.text for line in track.lines])
 
         elapsed = time.monotonic() - start
         artists = ", ".join(track.artists)
         typer.echo(f"[{i}/{len(tracks)}] {artists} - {track.title} ({elapsed:.0f}s)")
     return timings
+
+
+def ahead[T, R](fn: Callable[[T], R], items: Sequence[T]) -> Iterator[R]:
+    """Yield `fn` of each item in order, working out the next in a thread meanwhile.
+
+    An error in `fn` is raised when its result is due, and stops the work.
+    """
+    if not items:
+        return
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(fn, items[0])
+        for item in items[1:]:
+            result = future.result()  # before starting the next, so errors stop it
+            future = pool.submit(fn, item)
+            yield result
+        yield future.result()

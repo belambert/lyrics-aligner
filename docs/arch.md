@@ -16,13 +16,13 @@ does three things:
 3. **Inspect** tracks in a local web player that highlights lyrics in time,
    against either the reference or any saved alignment run.
 
-The whole package is about 900 lines of Python plus a 250-line HTML page:
+The whole package is about 930 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 130   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 156   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 257   | CTC models, emission caching, text normalization, audio.     |
+| `models.py`     | 260   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | 90    | Naming, saving, loading and scoring alignment runs.          |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
@@ -152,6 +152,7 @@ classDiagram
         model: nn.Module
         __call__(path, lines, cache) list~Span | None~
         cached_emissions(path, cache) Tensor
+        spans(emissions, lines) list~Span | None~
         emissions(wav) Tensor
         load() nn.Module*
         logits(wavs) list~Tensor~*
@@ -190,10 +191,11 @@ Key aliases:
 `Ctc` is a template-method base class. Subclasses supply `labels` (and `sep`,
 if they have one) plus three hooks (`load`, `logits`, `words`), and the base
 class handles windowed inference, the emission cache (`cached_emissions`) and
-the call into `viterbi.align`. Labels are `cached_property`s, so a subclass
-downloads its vocabulary only when it first splits a line. `ALIGNERS` maps each
-subclass's `name` to the class; the CLI keeps a parallel hard-coded list so it
-can build its enum without importing torch, and a test checks the two agree.
+the call into `viterbi.align` (`spans`); `__call__` does the last two in turn.
+Labels are `cached_property`s, so a subclass downloads its vocabulary only when
+it first splits a line. `ALIGNERS` maps each subclass's `name` to the class;
+the CLI keeps a parallel hard-coded list so it can build its enum without
+importing torch, and a test checks the two agree.
 
 ### Windows and Batches
 
@@ -244,9 +246,10 @@ sequenceDiagram
     D->>D: download original parquet, read metadata
     C->>M: ALIGNERS[name](device, star, star_words, batch_size)
     loop each track (first N with --limit)
+        Note over C,M: in a worker thread, one track ahead
         C->>D: audio_path(id, source)
         D-->>C: .flac (extracted on first use)
-        C->>M: model(path, line texts, cache path)
+        C->>M: cached_emissions(path, cache path)
         alt emissions cached
             M->>M: torch.load(cache)
         else
@@ -254,6 +257,8 @@ sequenceDiagram
             M->>M: emissions(): 30s windows + 2s context, batched, log_softmax
             M->>M: save half precision, atomically
         end
+        Note over C,M: back on the main thread
+        C->>M: spans(emissions, line texts)
         M->>M: words() per line
         M->>A: align(emissions, words, sep, star, star_words)
         A-->>M: list[FrameSpan | None]
@@ -268,6 +273,15 @@ sequenceDiagram
 
 The model is a `cached_property`, so when every track's emissions are cached it
 is never loaded and a sweep over `--star` takes seconds.
+
+`align_tracks` gets emissions through `cli.ahead`, which runs them in a single
+worker thread, one track ahead: while the main thread runs Viterbi on track
+*i*, the worker computes track *i+1*'s emissions (on the GPU, when there is
+one). Tracks are still searched and printed in order. An error in the worker
+is raised on the main thread when that track comes up, and no further track is
+started. On a CPU the two share the same cores, so this saves nothing there;
+on a GPU it can hide the search, about a second for a whole song, but that
+hasn't been measured yet.
 
 ### Inside `viterbi.align`
 
@@ -367,6 +381,7 @@ track per line for readable diffs, with no lyrics.
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
 | `test_models.py`      | Text normalization, the aligner list, emission cache, batching.      |
+| `test_cli.py`         | `ahead` ordering and errors, `align_tracks` progress.                |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
@@ -419,15 +434,6 @@ Roughly in order of value for the effort.
 - **Keep word timings.** `align` already knows every letter's frames, so it can
   return word spans at almost no cost. That enables word-level evaluation later
   and word highlighting in the inspect page.
-
-### Performance
-
-Cached runs already take seconds, so model inference dominates a fresh run.
-
-- **Overlap model and search.** Emissions for track *i+1* could be computed
-  on the GPU while Viterbi runs for track *i* on the CPU, using a single worker
-  thread. This matters more if the search grows, for example with word-level
-  stars on long songs, since `viterbi` steps through frames in a Python loop.
 
 ### Structure
 

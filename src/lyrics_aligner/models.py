@@ -62,7 +62,10 @@ class Ctc:
 
         With `cache`, the emissions are read from that file, or saved there.
         """
-        emissions = self.cached_emissions(path, cache)
+        return self.spans(self.cached_emissions(path, cache), lines)
+
+    def spans(self, emissions: torch.Tensor, lines: list[str]) -> list[Span | None]:
+        """Time each line in the emissions, in seconds; None for lines with no letters."""
         words = [self.words(line) for line in lines]
         spans = align(emissions, words, self.sep, self.star, self.star_words)
         return [None if span is None else seconds(span) for span in spans]
