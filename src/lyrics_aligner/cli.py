@@ -55,8 +55,9 @@ StarOpt = Annotated[
 StarWordsOpt = Annotated[
     bool, typer.Option(help="Put the garbage token between words instead.")
 ]
-LimitOpt = Annotated[
-    int | None, typer.Option(help="Only align this many tracks, without saving.")
+LimitOpt = Annotated[int | None, typer.Option(help="Only align this many tracks.")]
+SaveOpt = Annotated[
+    bool, typer.Option(help="Save the timings to alignments/<run>.json.")
 ]
 DeviceOpt = Annotated[str | None, typer.Option(help="cpu, mps or cuda.")]
 CacheOpt = Annotated[
@@ -71,12 +72,16 @@ def align(
     star: StarOpt = None,
     star_words: StarWordsOpt = False,
     limit: LimitOpt = None,
+    save: SaveOpt = True,
     device: DeviceOpt = None,
     cache: CacheOpt = True,
 ) -> None:
     """Time every track's lyric lines, then save and score them."""
     if star_words and star is None:
         raise typer.BadParameter("needs --star", param_hint="--star-words")
+    if limit is not None and save:
+        # the partial run would replace the full one saved under the same name
+        raise typer.BadParameter("needs --no-save", param_hint="--limit")
 
     # torch is slow to import, so only commands that need it load it
     from lyrics_aligner.align import ALIGNERS, pick_device
@@ -87,7 +92,7 @@ def align(
     timings = align_tracks(ds, model, tracks, source.value, cache)
 
     name = alignments.run_name(model.name, source.value, star, star_words)
-    if limit is None:  # a partial run would replace the full one
+    if save:
         path = alignments.save(
             name,
             timings,
