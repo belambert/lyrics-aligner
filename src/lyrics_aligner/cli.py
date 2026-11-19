@@ -12,7 +12,7 @@ from lyrics_aligner.dataset import SOURCES, Dataset, Track
 from lyrics_aligner.player import make_server
 
 if TYPE_CHECKING:
-    from lyrics_aligner.align import Ctc
+    from lyrics_aligner.models import Ctc
 
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
@@ -84,7 +84,7 @@ def align(
         raise typer.BadParameter("needs --no-save", param_hint="--limit")
 
     # torch is slow to import, so only commands that need it load it
-    from lyrics_aligner.align import ALIGNERS, pick_device
+    from lyrics_aligner.models import ALIGNERS, pick_device
 
     ds = Dataset()
     model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
