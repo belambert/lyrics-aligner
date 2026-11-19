@@ -16,19 +16,19 @@ does three things:
 3. **Inspect** tracks in a local web player that highlights lyrics in time,
    against either the reference or any saved alignment run.
 
-The whole package is about 850 lines of Python plus a 250-line HTML page:
+The package's modules:
 
-| Module          | Lines | Role                                                         |
-|-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 118   | Typer app with the `align` and `inspect` commands.           |
-| `dataset.py`    | 108   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 209   | CTC models, emission caching, text normalization, audio.     |
-| `viterbi.py`    | 177   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 84    | Naming, saving, loading and scoring alignment runs.          |
-| `config.py`     | 28    | `AlignConfig` and the `Star` placement enum; no torch.       |
-| `files.py`      | 28    | Atomic file writes, so readers never see a partial file.     |
-| `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
-| `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
+| Module          | Role                                                         |
+|-----------------|--------------------------------------------------------------|
+| `cli.py`        | Typer app with the `align` and `inspect` commands.           |
+| `dataset.py`    | Track metadata, lazy dataset download, audio extraction.     |
+| `models.py`     | CTC models, emission caching, text normalization, audio.     |
+| `viterbi.py`    | Token sequence, Viterbi search, frame spans; no audio.       |
+| `alignments.py` | Naming, saving, loading and scoring alignment runs.          |
+| `config.py`     | `AlignConfig` and the `Star` placement enum; no torch.       |
+| `files.py`      | Atomic file writes, so readers never see a partial file.     |
+| `inspect.py`    | Stdlib HTTP server for the inspect API and audio streaming.  |
+| `inspect.html`  | Single-page player UI in vanilla JS.                         |
 
 ## Components
 
