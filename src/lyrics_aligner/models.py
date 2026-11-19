@@ -36,7 +36,8 @@ class Ctc:
     """A CTC letter model whose emissions lyrics are force-aligned to.
 
     Subclasses supply `labels`, and optionally `sep`, plus `load`, `logits` and
-    `words`. The network is loaded only when emissions aren't cached.
+    `words`, and are listed by `name` in `aligners.ALIGNERS`. The network is
+    loaded only when emissions aren't cached.
     """
 
     name: str
@@ -176,9 +177,6 @@ class Sylla(W2vBert):
 
     name = "sylla"
     repo = "radiant-lyrics/sylla-600m-v1"
-
-
-ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla)}
 
 
 # Text and audio

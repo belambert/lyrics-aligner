@@ -20,9 +20,10 @@ The whole package is about 850 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 122   | Typer app with the `align` and `inspect` commands.           |
+| `aligners.py`   | 21    | Aligner names to classes, imported on demand without torch.  |
 | `dataset.py`    | 108   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 210   | CTC models, emission caching, text normalization, audio.     |
+| `models.py`     | 208   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | 91    | Naming, saving, loading and scoring alignment runs.          |
 | `files.py`      | 18    | Atomic file writes, so readers never see a partial file.     |
@@ -44,6 +45,7 @@ flowchart LR
 
     subgraph pkg["lyrics_aligner"]
         cli["cli.py<br/>Typer app"]
+        reg["aligners.py<br/>ALIGNERS, get"]
         dataset["dataset.py<br/>Dataset, Track, Line"]
         models["models.py<br/>Ctc models"]
         viterbi["viterbi.py<br/>align, viterbi"]
@@ -60,6 +62,8 @@ flowchart LR
     end
 
     cli -- align --> dataset
+    cli --> reg
+    reg -. imports on demand .-> models
     cli -- align --> models
     cli -- align --> runs
     cli -- inspect --> inspect
@@ -83,8 +87,9 @@ torch; and `alignments` depends only on `dataset.Track`. `dataset`, `models`
 and `alignments` write their files through `files.atomic_write`, which writes a
 hidden temporary file and renames it, so concurrent readers (other Slurm jobs,
 the inspect server) never see a partial one. The CLI imports
-`models`, and with it torch, torchaudio and transformers, only inside `align`, so
-`inspect` and `--help` never pay for them.
+`models`, and with it torch, torchaudio and transformers, only inside `align`
+(through `aligners.get`), so `inspect` and `--help` never pay for them; a test
+checks that they don't import torch.
 
 ## Classes and Types
 
@@ -196,9 +201,10 @@ Key aliases:
 if they have one) plus three hooks (`load`, `logits`, `words`), and the base
 class handles windowed inference, the emission cache (`cached_emissions`) and
 the call into `viterbi.align`. Labels are `cached_property`s, so a subclass
-downloads its vocabulary only when it first splits a line. `ALIGNERS` maps each
-subclass's `name` to the class; the CLI keeps a parallel hard-coded list so it
-can build its enum without importing torch, and a test checks the two agree.
+downloads its vocabulary only when it first splits a line. `aligners.ALIGNERS`
+maps each subclass's `name` to its `"module:class"` path, so the CLI builds its
+`--aligner` choices from it without importing torch, and `aligners.get(name)`
+imports the class when a run needs it.
 
 ## Workflows
 
@@ -219,7 +225,7 @@ sequenceDiagram
     U->>C: align --aligner --source [--star] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
-    C->>M: ALIGNERS[name](device, star, star_words)
+    C->>M: aligners.get(name)(device, star, star_words)
     loop each track (first N with --limit)
         C->>D: audio_path(id, source)
         D-->>C: .flac (extracted on first use)
@@ -343,7 +349,9 @@ track per line for readable diffs, with no lyrics.
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
-| `test_models.py`      | Text normalization, the aligner list, emission cache.                |
+| `test_aligners.py`    | Every registered aligner imports, under its own `name`.              |
+| `test_cli.py`         | `--help` and `inspect` run without importing torch.                  |
+| `test_models.py`      | Text normalization, emission cache.                                  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
 | `test_files.py`       | Atomic writes, and keeping the old file when a write fails.          |
@@ -413,10 +421,6 @@ Cached runs already take seconds, so model inference dominates a fresh run.
 
 ### Structure
 
-- **Register aligners without importing torch.** The CLI's hard-coded aligner
-  list duplicates `ALIGNERS`. Moving names and class paths into a light
-  `aligners.py` registry, with classes imported on demand, removes the
-  duplication and the guarding test.
 - **Make alignment settings a value.** `star` and `star_words` are threaded
   through the constructor, `align`, the run name and the run metadata
   separately. A frozen `AlignConfig` dataclass with a `name` property would

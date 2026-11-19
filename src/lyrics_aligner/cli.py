@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from lyrics_aligner import alignments
+from lyrics_aligner import aligners, alignments
 from lyrics_aligner.dataset import SOURCES, Dataset, Track
 from lyrics_aligner.inspect import make_server
 
@@ -16,8 +16,7 @@ if TYPE_CHECKING:
 
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
-# keep in step with align.ALIGNERS, which is slow to import
-Aligner = StrEnum("Aligner", {a: a for a in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
+Aligner = StrEnum("Aligner", {a: a for a in aligners.ALIGNERS})  # type: ignore[misc]
 
 
 @app.callback()
@@ -84,10 +83,10 @@ def align(
         raise typer.BadParameter("needs --no-save", param_hint="--limit")
 
     # torch is slow to import, so only commands that need it load it
-    from lyrics_aligner.models import ALIGNERS, pick_device
+    from lyrics_aligner.models import pick_device
 
     ds = Dataset()
-    model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
+    model = aligners.get(aligner.value)(device or pick_device(), star, star_words)
     tracks = list(ds.tracks.values())[:limit]
     timings = align_tracks(ds, model, tracks, source.value, cache)
 

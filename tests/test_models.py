@@ -3,8 +3,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from lyrics_aligner.cli import Aligner
-from lyrics_aligner.models import ALIGNERS, FRAME, SR, Ctc, ascii_words
+from lyrics_aligner.models import FRAME, SR, Ctc, ascii_words
 
 SEC = FRAME / SR
 
@@ -28,10 +27,6 @@ def emissions(heard: dict[int, int], frames: int = 30, labels: int = 3) -> torch
     for f in range(frames):
         emis[f, heard.get(f, 0)] = 0.0
     return emis.log_softmax(-1)
-
-
-def test_cli_lists_every_aligner() -> None:
-    assert set(Aligner) == set(ALIGNERS)
 
 
 class Fake(Ctc):
