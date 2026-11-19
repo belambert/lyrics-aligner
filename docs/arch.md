@@ -13,18 +13,18 @@ does three things:
    ear) and its separated-vocals variants from Hugging Face.
 2. **Align** each track's lyric lines to its audio with a CTC letter model and a
    custom Viterbi search, then save and score the line timings.
-3. **Play** tracks in a local web player that highlights lyrics in time, against
-   either the reference or any saved alignment run.
+3. **Inspect** tracks in a local web player that highlights lyrics in time,
+   against either the reference or any saved alignment run.
 
-The whole package is about 750 lines of Python plus a 250-line HTML page:
+The whole package is about 850 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 106   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
 | `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 77    | Saving, loading and scoring alignment runs.                  |
+| `alignments.py` | 90    | Naming, saving, loading and scoring alignment runs.          |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
 
@@ -46,7 +46,7 @@ flowchart LR
         dataset["dataset.py<br/>Dataset, Track, Line"]
         models["models.py<br/>Ctc models"]
         viterbi["viterbi.py<br/>align, viterbi"]
-        runs["alignments.py<br/>save, load_all, score"]
+        runs["alignments.py<br/>run_name, save, load_all, score"]
         inspect["inspect.py<br/>HTTP server"]
         html["inspect.html<br/>browser UI"]
     end
@@ -74,12 +74,15 @@ flowchart LR
     runs <-- reads/writes --> json
 ```
 
-Dependencies between modules point one way: `cli` and `inspect` sit on top,
-`models` depends on `viterbi` and `alignments.Span`, `viterbi` only on torch, and `alignments` depends only on
-`dataset.Track`. Torch, torchaudio and transformers are imported lazily, so
+Dependencies between modules point one way. `cli` and `inspect` sit on top;
+`models` depends on `viterbi` and `alignments.Span`; `viterbi` depends only on
+torch; and `alignments` depends only on `dataset.Track`. The CLI imports
+`models`, and with it torch, torchaudio and transformers, only inside `align`, so
 `inspect` and `--help` never pay for them.
 
 ## Classes and Types
+
+### Data, Runs and the Inspect Server
 
 ```mermaid
 classDiagram
@@ -107,6 +110,36 @@ classDiagram
         -_shards_of(source) dict~str, Path~
         -_files(source) list~Path~
     }
+    class Score {
+        <<frozen dataclass>>
+        lines: int
+        predicted: float
+        within: dict~float, float~
+        median: float
+        mean: float
+    }
+    class Handler {
+        <<BaseHTTPRequestHandler>>
+        dataset: Dataset
+        runs_dir: Path
+        do_GET()
+    }
+
+    Track "1" *-- "*" Line
+    Dataset "1" *-- "*" Track
+    Handler --> Dataset
+    Score ..> Track : scored against
+```
+
+`Dataset`, `Track` and `Line` are in `dataset.py`, `Score` in `alignments.py`,
+and `Handler` in `inspect.py`.
+
+### Models
+
+```mermaid
+classDiagram
+    direction LR
+
     class Ctc {
         <<abstract>>
         name: str
@@ -125,55 +158,41 @@ classDiagram
     }
     class MmsFa {
         name = "mms_fa"
+        labels: dict~str, int~
     }
     class W2vBert {
         name = "w2v_bert"
         repo: str
+        labels: dict~str, int~
+        sep: int
         features: FeatureExtractor
     }
     class Sylla {
         name = "sylla"
         repo: str
     }
-    class Score {
-        <<frozen dataclass>>
-        lines: int
-        predicted: float
-        within: dict~float, float~
-        median: float
-        mean: float
-    }
-    class Handler {
-        <<BaseHTTPRequestHandler>>
-        dataset: Dataset
-        runs_dir: Path
-        do_GET()
-    }
 
-    Track "1" *-- "*" Line
-    Dataset "1" *-- "*" Track
     Ctc <|-- MmsFa
     Ctc <|-- W2vBert
     W2vBert <|-- Sylla
-    Handler --> Dataset
-    Score ..> Track : scored against
 ```
 
 Key aliases:
 
-| Alias     | Definition                       | Meaning                                           |
-|-----------|----------------------------------|---------------------------------------------------|
-| `Span`    | `tuple[float, float]`            | A line's start and end in seconds.                |
-| `Timings` | `Mapping[str, list[Span\|None]]` | Track id to each line's span, or None if untimed. |
-| `Words`   | `list[list[int]]`                | A line's words, each as model token ids.          |
+| Alias       | Definition                       | Meaning                                            |
+|-------------|----------------------------------|----------------------------------------------------|
+| `Span`      | `tuple[float, float]`            | A line's start and end in seconds.                 |
+| `Timings`   | `Mapping[str, list[Span\|None]]` | Track id to each line's span, or None if untimed.  |
+| `Words`     | `list[list[int]]`                | A line's words, each as model token ids.           |
+| `FrameSpan` | `tuple[int, int]`                | A line's first frame and the frame after its last. |
 
 `Ctc` is a template-method base class. Subclasses supply `labels` (and `sep`,
 if they have one) plus three hooks (`load`, `logits`, `words`), and the base
 class handles windowed inference, the emission cache (`cached_emissions`) and
-the call into `align`. Labels are `cached_property`s, so a subclass downloads
-its vocabulary only when it first splits a line. `ALIGNERS` maps each subclass's `name` to the
-class; the CLI keeps a parallel hard-coded list so it can build its enum
-without importing torch, and a test checks the two agree.
+the call into `viterbi.align`. Labels are `cached_property`s, so a subclass
+downloads its vocabulary only when it first splits a line. `ALIGNERS` maps each
+subclass's `name` to the class; the CLI keeps a parallel hard-coded list so it
+can build its enum without importing torch, and a test checks the two agree.
 
 ## Workflows
 
@@ -207,7 +226,7 @@ sequenceDiagram
             M->>M: save half precision, atomically
         end
         M->>M: words() per line
-        M->>A: align(emis, words, sep, star, star_words)
+        M->>A: align(emissions, words, sep, star, star_words)
         A-->>M: list[FrameSpan | None]
         M-->>C: list[Span | None] (frames to seconds)
     end
@@ -224,9 +243,10 @@ is never loaded and a sweep over `--star` takes seconds.
 ### Inside `viterbi.align`
 
 `align` turns the lines into one flat token sequence (`token_sequence`), runs
-Viterbi, then maps frames back to lines (`line_spans`). Spans stay in frames, so
-`viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds. With `sep` (w2v_bert and Sylla) and `--star 1
---star-words`, two lines `["hi"]` and `["yo", "yo"]` become:
+Viterbi, then maps frames back to lines (`line_spans`). Spans stay in frames,
+so `viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds.
+With `sep` (w2v_bert and Sylla) and `--star 1 --star-words`, two lines
+`["hi"]` and `["yo", "yo"]` become:
 
 ```text
  |  *  h i  |  *  y o  |  *  y o  |  *
@@ -253,8 +273,8 @@ flowchart LR
     t0 -. "+4 skip blank, *, blank<br/>(tokens differ)" .-> t2
 ```
 
-`viterbi` then runs one vectorized step per frame in float64, storing an `int8`
-back-pointer per state, and picks the best of the allowed end states. Unlike
+`viterbi` then runs one vectorized step per frame in float64, storing how far
+each state came (an `int8` back-pointer), and picks the best of the allowed end states. Unlike
 `torchaudio.functional.forced_align`, it breaks ties correctly and supports
 optional tokens.
 
