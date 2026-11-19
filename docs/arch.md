@@ -20,7 +20,7 @@ The whole package is about 750 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 106   | Typer app with the `align` and `play` commands.              |
+| `cli.py`        | 106   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
 | `align.py`      | 311   | CTC models, emission caching, token graph, Viterbi search.   |
 | `alignments.py` | 77    | Saving, loading and scoring alignment runs.                  |
@@ -58,7 +58,7 @@ flowchart LR
     cli -- align --> dataset
     cli -- align --> align
     cli -- align --> runs
-    cli -- play --> player
+    cli -- inspect --> player
     player --> dataset
     player --> runs
     player -- serves --> html
@@ -74,7 +74,7 @@ flowchart LR
 Dependencies between modules point one way: `cli` and `player` sit on top,
 `align` depends only on `alignments.Span`, and `alignments` depends only on
 `dataset.Track`. Torch, torchaudio and transformers are imported lazily, so
-`play` and `--help` never pay for them.
+`inspect` and `--help` never pay for them.
 
 ## Classes and Types
 
@@ -250,9 +250,9 @@ back-pointer per state, and picks the best of the allowed end states. Unlike
 `torchaudio.functional.forced_align`, it breaks ties correctly and supports
 optional tokens.
 
-### Playing
+### Inspecting
 
-`lyrics-aligner play`
+`lyrics-aligner inspect`
 
 ```mermaid
 sequenceDiagram
