@@ -25,6 +25,26 @@ def main() -> None:
     """Experiment with lyrics forced alignment on LRC-Bench Audio."""
 
 
+@app.command()
+def inspect(
+    port: Annotated[int, typer.Option(help="Port to serve on.")] = 8000,
+    open_browser: Annotated[
+        bool, typer.Option("--open/--no-open", help="Open a browser.")
+    ] = True,
+) -> None:
+    """Check timings by ear: play tracks with the reference or a run highlighted."""
+    srv = make_server(Dataset(), port=port)
+    url = f"http://127.0.0.1:{srv.server_port}/"
+    typer.echo(f"Serving {url} (Ctrl-C to stop)")
+    if open_browser:
+        webbrowser.open(url)
+
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
 # align's options, named so its signature reads as a list of settings
 ModelOpt = Annotated[Model, typer.Option(help="Model to align with.")]
 SourceOpt = Annotated[Source, typer.Option(help="Audio to align against.")]
@@ -83,26 +103,6 @@ def align(
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
-
-
-@app.command()
-def inspect(
-    port: Annotated[int, typer.Option(help="Port to serve on.")] = 8000,
-    open_browser: Annotated[
-        bool, typer.Option("--open/--no-open", help="Open a browser.")
-    ] = True,
-) -> None:
-    """Check timings by ear: play tracks with the reference or a run highlighted."""
-    srv = make_server(Dataset(), port=port)
-    url = f"http://127.0.0.1:{srv.server_port}/"
-    typer.echo(f"Serving {url} (Ctrl-C to stop)")
-    if open_browser:
-        webbrowser.open(url)
-
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
 
 
 def align_tracks(
