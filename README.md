@@ -149,3 +149,7 @@ listens on `127.0.0.1`.
     uv run pytest
     uv run mypy src tests
     uv run black src tests && uv run isort src tests
+
+`uv run pytest` skips the slow tests, which align real speech with a real model.
+Run them with `uv run pytest --slow`; the first run downloads MMS_FA (1.2GB) and a
+short clip from torchaudio's tutorial assets into torch's hub cache.

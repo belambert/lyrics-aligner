@@ -312,10 +312,13 @@ track per line for readable diffs, with no lyrics.
 | `test_align.py`       | Text normalization, `align`, Viterbi ties and skips, emission cache. |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
 | `test_player.py`      | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
+| `test_smoke.py`       | Slow: real `mms_fa` on real speech, the emission cache, windowing.   |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
 through `Dataset`'s `download` parameter, so they never touch the network or a
-real model.
+real model. The exception is `test_smoke.py`, marked `slow` and skipped unless
+pytest gets `--slow`: it downloads MMS_FA and a 3.5s speech clip, and checks the
+line spans it finds, alone and placed across a 30s window boundary.
 
 CI runs on pushes to `main` and on PRs:
 
@@ -395,10 +398,3 @@ Cached runs already take seconds, so model inference dominates a fresh run.
 - **Split `align.py`.** At 311 lines it mixes models, text normalization and
   the search. `models.py` and `viterbi.py` would match how the code changes,
   since new models and search changes rarely touch each other.
-
-### Tooling
-
-- **Add an end-to-end smoke test.** No test exercises a real model. A tiny
-  slow-marked test that aligns a few seconds of audio with `mms_fa` (small and
-  bundled with torchaudio) would catch window and frame-rate mismatches that
-  the synthetic tests can't.

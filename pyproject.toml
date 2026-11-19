@@ -52,6 +52,9 @@ explicit = true
 [tool.isort]
 profile = "black"
 
+[tool.pytest.ini_options]
+markers = ["slow: runs a real model and downloads it; skipped unless --slow is given"]
+
 [[tool.mypy.overrides]]
 module = ["pyarrow.*", "soundfile.*", "torchaudio.*"]
 ignore_missing_imports = true
