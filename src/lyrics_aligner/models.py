@@ -17,6 +17,7 @@ import soundfile as sf
 import torch
 import torchaudio.functional as AF
 
+from lyrics_aligner.aligners import AlignConfig
 from lyrics_aligner.alignments import Span
 from lyrics_aligner.files import atomic_write
 from lyrics_aligner.viterbi import FrameSpan, Words, align
@@ -44,11 +45,9 @@ class Ctc:
     labels: dict[str, int]  # letter -> token id
     sep: int | None = None  # token the model was trained to put between words
 
-    def __init__(
-        self, device: str, star: float | None = None, star_words: bool = False
-    ) -> None:
+    def __init__(self, device: str, config: AlignConfig | None = None) -> None:
         self.device = device
-        self.star, self.star_words = star, star_words
+        self.config = config  # None aligns with no garbage token
 
     def __call__(
         self, path: Path, lines: list[str], cache: Path | None = None
@@ -59,7 +58,7 @@ class Ctc:
         """
         emissions = self.cached_emissions(path, cache)
         words = [self.words(line) for line in lines]
-        spans = align(emissions, words, self.sep, self.star, self.star_words)
+        spans = align(emissions, words, self.sep, self.config)
         return [None if span is None else seconds(span) for span in spans]
 
     def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:

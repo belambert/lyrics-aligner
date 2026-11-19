@@ -12,6 +12,8 @@ them into seconds.
 
 import torch
 
+from lyrics_aligner.aligners import AlignConfig
+
 BLANK = 0  # every model's CTC blank
 NO_LINE = -1  # owner of a token that belongs to no line, like a separator
 
@@ -23,17 +25,18 @@ def align(
     emissions: torch.Tensor,
     lines: list[Words],
     sep: int | None = None,
-    star: float | None = None,
-    star_words: bool = False,
+    config: AlignConfig | None = None,
 ) -> list[FrameSpan | None]:
     """Time each line by forced alignment of its tokens to the emissions.
 
     Returns each line's frames, or None for lines with no tokens. `sep` goes
-    between words and at both ends. With `star`, an optional garbage token whose
-    log-prob is -`star` on every frame goes between lines (or with `star_words`,
-    between words) and at both ends, so singing that isn't in the lyrics has
-    somewhere to go.
+    between words and at both ends. With `config.star`, an optional garbage token
+    whose log-prob is -`star` on every frame goes between lines (or with
+    `config.star_words`, between words) and at both ends, so singing that isn't
+    in the lyrics has somewhere to go.
     """
+    star = config.star if config else None
+    star_words = config.star_words if config else False
     garbage = None
     if star is not None:
         garbage = emissions.shape[1]  # a new last column

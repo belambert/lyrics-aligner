@@ -16,16 +16,16 @@ does three things:
 3. **Inspect** tracks in a local web player that highlights lyrics in time,
    against either the reference or any saved alignment run.
 
-The whole package is about 850 lines of Python plus a 250-line HTML page:
+The whole package is about 900 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 122   | Typer app with the `align` and `inspect` commands.           |
-| `aligners.py`   | 21    | Aligner names to classes, imported on demand without torch.  |
+| `cli.py`        | 117   | Typer app with the `align` and `inspect` commands.           |
+| `aligners.py`   | 45    | Aligner registry and `AlignConfig` run settings; no torch.   |
 | `dataset.py`    | 108   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 208   | CTC models, emission caching, text normalization, audio.     |
-| `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 91    | Naming, saving, loading and scoring alignment runs.          |
+| `models.py`     | 207   | CTC models, emission caching, text normalization, audio.     |
+| `viterbi.py`    | 179   | Token sequence, Viterbi search, frame spans; no audio.       |
+| `alignments.py` | 78    | Saving, loading and scoring alignment runs.                  |
 | `files.py`      | 18    | Atomic file writes, so readers never see a partial file.     |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
@@ -45,11 +45,11 @@ flowchart LR
 
     subgraph pkg["lyrics_aligner"]
         cli["cli.py<br/>Typer app"]
-        reg["aligners.py<br/>ALIGNERS, get"]
+        reg["aligners.py<br/>ALIGNERS, get, AlignConfig"]
         dataset["dataset.py<br/>Dataset, Track, Line"]
         models["models.py<br/>Ctc models"]
         viterbi["viterbi.py<br/>align, viterbi"]
-        runs["alignments.py<br/>run_name, save, load_all, score"]
+        runs["alignments.py<br/>save, load_all, score"]
         inspect["inspect.py<br/>HTTP server"]
         files["files.py<br/>atomic_write"]
         html["inspect.html<br/>browser UI"]
@@ -83,13 +83,15 @@ flowchart LR
 
 Dependencies between modules point one way. `cli` and `inspect` sit on top;
 `models` depends on `viterbi` and `alignments.Span`; `viterbi` depends only on
-torch; and `alignments` depends only on `dataset.Track`. `dataset`, `models`
-and `alignments` write their files through `files.atomic_write`, which writes a
-hidden temporary file and renames it, so concurrent readers (other Slurm jobs,
-the inspect server) never see a partial one. The CLI imports
-`models`, and with it torch, torchaudio and transformers, only inside `align`
-(through `aligners.get`), so `inspect` and `--help` never pay for them; a test
-checks that they don't import torch.
+torch and `aligners.AlignConfig`; and `alignments` depends only on
+`dataset.Track`. `aligners` imports nothing from the package until
+`aligners.get` imports a model class. `dataset`, `models` and `alignments` write
+their files through `files.atomic_write`, which writes a hidden temporary file
+and renames it, so concurrent readers (other Slurm jobs, the inspect server)
+never see a partial one. The CLI imports `models`, and with it torch,
+torchaudio and transformers, only inside `align` (through `aligners.get`), so
+`inspect` and `--help` never pay for them; a test checks that they don't import
+torch.
 
 ## Classes and Types
 
@@ -157,8 +159,7 @@ classDiagram
         labels: dict~str, int~
         sep: int | None
         device: str
-        star: float | None
-        star_words: bool
+        config: AlignConfig | None
         model: nn.Module
         __call__(path, lines, cache) list~Span | None~
         cached_emissions(path, cache) Tensor
@@ -166,6 +167,14 @@ classDiagram
         load() nn.Module*
         logits(wav) Tensor*
         words(line) Words*
+    }
+    class AlignConfig {
+        <<frozen dataclass>>
+        aligner: str
+        source: str
+        star: float | None
+        star_words: bool
+        name: str
     }
     class MmsFa {
         name = "mms_fa"
@@ -186,6 +195,7 @@ classDiagram
     Ctc <|-- MmsFa
     Ctc <|-- W2vBert
     W2vBert <|-- Sylla
+    Ctc --> AlignConfig
 ```
 
 Key aliases:
@@ -206,6 +216,13 @@ maps each subclass's `name` to its `"module:class"` path, so the CLI builds its
 `--aligner` choices from it without importing torch, and `aligners.get(name)`
 imports the class when a run needs it.
 
+`AlignConfig`, also in `aligners.py`, holds a run's settings: the aligner, the
+source, and the garbage token's `star` cost and `star_words` placement. The CLI
+builds one from its options and the model passes it on to `viterbi.align`. Its
+`name` property, `<aligner>[-star<C>[-words]]-<source>`, names the run and its
+file, and its fields are the settings saved in the run file, so a new option
+goes in one place.
+
 ## Workflows
 
 ### Aligning a Source
@@ -225,7 +242,8 @@ sequenceDiagram
     U->>C: align --aligner --source [--star] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
-    C->>M: aligners.get(name)(device, star, star_words)
+    C->>C: config = AlignConfig(aligner, source, star, star_words)
+    C->>M: aligners.get(config.aligner)(device, config)
     loop each track (first N with --limit)
         C->>D: audio_path(id, source)
         D-->>C: .flac (extracted on first use)
@@ -238,12 +256,12 @@ sequenceDiagram
             M->>M: save half precision, atomically
         end
         M->>M: words() per line
-        M->>A: align(emissions, words, sep, star, star_words)
+        M->>A: align(emissions, words, sep, config)
         A-->>M: list[FrameSpan | None]
         M-->>C: list[Span | None] (frames to seconds)
     end
     opt unless --no-save
-        C->>R: save(name, timings, **meta)
+        C->>R: save(config.name, timings, **asdict(config))
     end
     C->>R: score(tracks, timings)
     C-->>U: print Score
@@ -341,15 +359,15 @@ alignments/                           # committed
 ~/.cache/huggingface/                 # parquet shards and model weights
 ```
 
-A run file holds the run's settings, a `created` timestamp and `tracks`, one
-track per line for readable diffs, with no lyrics.
+A run file holds the run's settings (the `AlignConfig` fields), a `created`
+timestamp and `tracks`, one track per line for readable diffs, with no lyrics.
 
 ## Testing and CI
 
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
-| `test_aligners.py`    | Every registered aligner imports, under its own `name`.              |
+| `test_aligners.py`    | The registry resolves, `AlignConfig` names every saved run.          |
 | `test_cli.py`         | `--help` and `inspect` run without importing torch.                  |
 | `test_models.py`      | Text normalization, emission cache.                                  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
@@ -418,13 +436,6 @@ Cached runs already take seconds, so model inference dominates a fresh run.
   on the GPU while Viterbi runs for track *i* on the CPU, using a single worker
   thread. This matters more if the search grows, for example with word-level
   stars on long songs, since `viterbi` steps through frames in a Python loop.
-
-### Structure
-
-- **Make alignment settings a value.** `star` and `star_words` are threaded
-  through the constructor, `align`, the run name and the run metadata
-  separately. A frozen `AlignConfig` dataclass with a `name` property would
-  give one place to add options such as word timings or a per-model star cost.
 
 ### Tooling
 

@@ -2,12 +2,14 @@
 
 import time
 import webbrowser
+from dataclasses import asdict
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from lyrics_aligner import aligners, alignments
+from lyrics_aligner.aligners import AlignConfig
 from lyrics_aligner.dataset import SOURCES, Dataset, Track
 from lyrics_aligner.inspect import make_server
 
@@ -85,23 +87,16 @@ def align(
     # torch is slow to import, so only commands that need it load it
     from lyrics_aligner.models import pick_device
 
+    config = AlignConfig(aligner.value, source.value, star, star_words)
     ds = Dataset()
-    model = aligners.get(aligner.value)(device or pick_device(), star, star_words)
+    model = aligners.get(config.aligner)(device or pick_device(), config)
     tracks = list(ds.tracks.values())[:limit]
-    timings = align_tracks(ds, model, tracks, source.value, cache)
+    timings = align_tracks(ds, model, tracks, config.source, cache)
 
-    name = alignments.run_name(model.name, source.value, star, star_words)
     if save:
-        path = alignments.save(
-            name,
-            timings,
-            aligner=model.name,
-            source=source.value,
-            star=star,
-            star_words=star_words,
-        )
+        path = alignments.save(config.name, timings, **asdict(config))
         typer.echo(f"Saved {path}")
-    typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
+    typer.echo(f"{config.name}: {alignments.score(ds.tracks, timings)}")
 
 
 def align_tracks(

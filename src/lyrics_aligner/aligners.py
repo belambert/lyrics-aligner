@@ -1,5 +1,6 @@
-"""The aligners by name, listed without importing torch."""
+"""The aligners by name and the settings of a run, without importing torch."""
 
+from dataclasses import dataclass
 from importlib import import_module
 from typing import TYPE_CHECKING
 
@@ -19,3 +20,26 @@ def get(name: str) -> type["Ctc"]:
     module, cls = ALIGNERS[name].split(":")
     aligner: type[Ctc] = getattr(import_module(module), cls)
     return aligner
+
+
+@dataclass(frozen=True)
+class AlignConfig:
+    """What a run aligns, against which audio, and how."""
+
+    aligner: str  # a name in ALIGNERS
+    source: str  # a name in dataset.SOURCES
+    # cost per frame of an optional garbage token between lines, or with
+    # `star_words` between words, so singing that isn't in the lyrics can go there
+    star: float | None = None
+    star_words: bool = False
+
+    @property
+    def name(self) -> str:
+        """`<aligner>[-star<C>[-words]]-<source>`, naming the run and its file."""
+        parts = [self.aligner]
+        if self.star is not None:
+            parts.append(f"star{self.star:g}")
+            if self.star_words:
+                parts.append("words")
+        parts.append(self.source)
+        return "-".join(parts)
