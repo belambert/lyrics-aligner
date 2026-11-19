@@ -21,3 +21,14 @@ def test_atomic_write_keeps_old_file_on_error(tmp_path: Path) -> None:
         tmp.write_text("part")
         raise RuntimeError
     assert path.read_text() == "old"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_atomic_write_concurrent_writers(tmp_path: Path) -> None:
+    path = tmp_path / "f.txt"
+    with atomic_write(path) as tmp1, atomic_write(path) as tmp2:
+        assert tmp1 != tmp2
+        tmp1.write_text("first")
+        tmp2.write_text("second")
+    assert path.read_text() == "first"
+    assert list(tmp_path.iterdir()) == [path]

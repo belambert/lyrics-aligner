@@ -25,7 +25,7 @@ The whole package is about 850 lines of Python plus a 250-line HTML page:
 | `models.py`     | 210   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | 91    | Naming, saving, loading and scoring alignment runs.          |
-| `files.py`      | 18    | Atomic file writes, so readers never see a partial file.     |
+| `files.py`      | 28    | Atomic file writes, so readers never see a partial file.     |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
 
@@ -60,9 +60,10 @@ flowchart TD
 Imports point one way, with no cycles. `viterbi` depends only on torch, and
 `models` uses `alignments` only for the `Span` type. `dataset`, `models` and
 `alignments` write their files through `files.atomic_write`, which writes a
-hidden temporary file and renames it, so concurrent readers (other Slurm jobs,
-the inspect server) never see a partial one. The CLI imports `models`, and with
-it torch, torchaudio and transformers, only inside `align` (the dotted arrow), so
+hidden temporary file of its own and renames it, so concurrent readers (other
+Slurm jobs, the inspect server) never see a partial one and concurrent writers
+never share a temporary file. The CLI imports `models`, and with it torch,
+torchaudio and transformers, only inside `align` (the dotted arrow), so
 `inspect` and `--help` never pay for them.
 
 ### Data Flow
@@ -358,7 +359,7 @@ track per line for readable diffs, with no lyrics.
 | `test_models.py`      | Text normalization, the model list, emission cache.                  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
-| `test_files.py`       | Atomic writes, and keeping the old file when a write fails.          |
+| `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
