@@ -3,13 +3,16 @@
 import time
 import webbrowser
 from enum import StrEnum
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from lyrics_aligner import alignments
-from lyrics_aligner.dataset import SOURCES, Dataset
+from lyrics_aligner.dataset import SOURCES, Dataset, Track
 from lyrics_aligner.player import make_server
+
+if TYPE_CHECKING:
+    from lyrics_aligner.align import Ctc
 
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
@@ -42,58 +45,49 @@ def inspect(
         pass
 
 
+# align's options, named so its signature reads as a list of settings
+AlignerOpt = Annotated[Aligner, typer.Option(help="Model to align with.")]
+SourceOpt = Annotated[Source, typer.Option(help="Audio to align against.")]
+StarOpt = Annotated[
+    float | None,
+    typer.Option(help="Add a garbage token between lines with this cost per frame."),
+]
+StarWordsOpt = Annotated[
+    bool, typer.Option(help="Put the garbage token between words instead.")
+]
+LimitOpt = Annotated[
+    int | None, typer.Option(help="Only align this many tracks, without saving.")
+]
+DeviceOpt = Annotated[str | None, typer.Option(help="cpu, mps or cuda.")]
+CacheOpt = Annotated[
+    bool, typer.Option(help="Reuse the model's per-frame probabilities.")
+]
+
+
 @app.command()
 def align(
-    aligner: Annotated[Aligner, typer.Option(help="Model to align with.")] = Aligner[
-        "mms_fa"
-    ],
-    source: Annotated[Source, typer.Option(help="Audio to align against.")] = Source[
-        "htdemucs"
-    ],
-    star: Annotated[
-        float | None,
-        typer.Option(
-            help="Add a garbage token between lines with this cost per frame."
-        ),
-    ] = None,
-    star_words: Annotated[
-        bool, typer.Option(help="Put the garbage token between words instead.")
-    ] = False,
-    limit: Annotated[
-        int | None, typer.Option(help="Only align this many tracks, without saving.")
-    ] = None,
-    device: Annotated[str | None, typer.Option(help="cpu, mps or cuda.")] = None,
-    cache: Annotated[
-        bool, typer.Option(help="Reuse the model's per-frame probabilities.")
-    ] = True,
+    aligner: AlignerOpt = Aligner["mms_fa"],
+    source: SourceOpt = Source["htdemucs"],
+    star: StarOpt = None,
+    star_words: StarWordsOpt = False,
+    limit: LimitOpt = None,
+    device: DeviceOpt = None,
+    cache: CacheOpt = True,
 ) -> None:
     """Time every track's lyric lines, then save and score them."""
+    if star_words and star is None:
+        raise typer.BadParameter("needs --star", param_hint="--star-words")
+
     # torch is slow to import, so only commands that need it load it
     from lyrics_aligner.align import ALIGNERS, pick_device
 
     ds = Dataset()
     model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
-    tracks = dict(list(ds.tracks.items())[:limit])
-    timings = {}
-    t0 = time.monotonic()
-    for i, (id, t) in enumerate(tracks.items(), 1):
-        path = ds.audio_path(id, source.value)
-        emis = ds.cache / "emissions" / model.name / source.value / f"{id}.pt"
-        timings[id] = model(path, [ln.text for ln in t.lines], emis if cache else None)
-        elapsed = time.monotonic() - t0
-        typer.echo(
-            f"[{i}/{len(tracks)}] {', '.join(t.artists)} - {t.title} ({elapsed:.0f}s)"
-        )
+    tracks = list(ds.tracks.values())[:limit]
+    timings = align_tracks(ds, model, tracks, source.value, cache)
 
-    name = "-".join(
-        [
-            model.name,
-            *([f"star{star:g}"] if star is not None else []),
-            *(["words"] if star is not None and star_words else []),
-            source.value,
-        ]
-    )
-    if limit is None:
+    name = alignments.run_name(model.name, source.value, star, star_words)
+    if limit is None:  # a partial run would replace the full one
         path = alignments.save(
             name,
             timings,
@@ -104,3 +98,21 @@ def align(
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
+
+
+def align_tracks(
+    ds: Dataset, model: "Ctc", tracks: list[Track], source: str, cache: bool
+) -> dict[str, list[alignments.Span | None]]:
+    """Time each track's lines against its audio from `source`, printing progress."""
+    timings = {}
+    start = time.monotonic()
+    for i, track in enumerate(tracks, 1):
+        audio = ds.audio_path(track.id, source)
+        emissions = ds.cache / "emissions" / model.name / source / f"{track.id}.pt"
+        lines = [line.text for line in track.lines]
+        timings[track.id] = model(audio, lines, emissions if cache else None)
+
+        elapsed = time.monotonic() - start
+        artists = ", ".join(track.artists)
+        typer.echo(f"[{i}/{len(tracks)}] {artists} - {track.title} ({elapsed:.0f}s)")
+    return timings
