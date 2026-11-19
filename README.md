@@ -68,8 +68,9 @@ match any frame at a cost of `C` (in negative log-probability), so backing vocal
 like "do-do-do" don't have to be pinned to lyric letters. With `--star-words` it
 goes between every word instead. It works with any aligner.
 
-`--limit N` aligns only the first `N` tracks and scores them without saving, for
-quick checks. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
+`--limit N` aligns only the first `N` tracks, for quick checks. It needs
+`--no-save`, which scores the run without writing it, so a partial run can't replace
+the full one. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
 and the others about 5.
 
 Each track's per-frame log-probabilities are cached in half precision under
