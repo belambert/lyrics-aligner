@@ -30,55 +30,66 @@ The whole package is about 850 lines of Python plus a 250-line HTML page:
 
 ## Components
 
+Two views: which modules import which, and where data comes from and goes.
+
+### Module Dependencies
+
 ```mermaid
-flowchart LR
-    subgraph HF["Hugging Face Hub"]
-        dsO[("lrc-bench-audio")]
-        dsH[("lrc-bench-vocals-htdemucs")]
-        dsF[("lrc-bench-vocals-htdemucs-ft")]
-        mMMS[("torchaudio MMS_FA")]
-        mW2V[("w2v-bert-2.0-music-lyrics-ctc")]
-        mSyl[("sylla-600m-v1")]
-    end
+flowchart TD
+    cli["cli.py<br/>Typer app: align, inspect"]
+    inspect["inspect.py<br/>HTTP server + inspect.html"]
+    models["models.py<br/>Ctc models"]
+    viterbi["viterbi.py<br/>align, viterbi"]
+    runs["alignments.py<br/>run_name, save, load_all, score"]
+    dataset["dataset.py<br/>Dataset, Track, Line"]
 
-    subgraph pkg["lyrics_aligner"]
-        cli["cli.py<br/>Typer app"]
-        dataset["dataset.py<br/>Dataset, Track, Line"]
-        models["models.py<br/>Ctc models"]
-        viterbi["viterbi.py<br/>align, viterbi"]
-        runs["alignments.py<br/>run_name, save, load_all, score"]
-        inspect["inspect.py<br/>HTTP server"]
-        html["inspect.html<br/>browser UI"]
-    end
-
-    subgraph disk["Local disk"]
-        audio[(".cache/lrc-bench/#lt;source#gt;/*.flac")]
-        emis[(".cache/lrc-bench/emissions/#lt;aligner#gt;/#lt;source#gt;/*.pt")]
-        json[("alignments/*.json<br/>(in git)")]
-    end
-
-    cli -- align --> dataset
-    cli -- align --> models
-    cli -- align --> runs
-    cli -- inspect --> inspect
-    inspect --> dataset
+    cli --> inspect
+    cli -. "align only" .-> models
+    cli --> runs
+    cli --> dataset
     inspect --> runs
-    inspect -- serves --> html
-
-    dataset -- snapshot_download --> dsO & dsH & dsF
-    dataset -- extracts --> audio
-    models -- reads --> audio
-    models -- loads --> mMMS & mW2V & mSyl
-    models <-- reads/writes --> emis
-    models -- emissions, tokens --> viterbi
-    runs <-- reads/writes --> json
+    inspect --> dataset
+    models --> viterbi
+    models --> runs
+    runs --> dataset
 ```
 
-Dependencies between modules point one way. `cli` and `inspect` sit on top;
-`models` depends on `viterbi` and `alignments.Span`; `viterbi` depends only on
-torch; and `alignments` depends only on `dataset.Track`. The CLI imports
-`models`, and with it torch, torchaudio and transformers, only inside `align`, so
-`inspect` and `--help` never pay for them.
+Imports point one way, with no cycles. `viterbi` depends only on torch, and
+`models` uses `alignments` only for the `Span` type. The CLI imports `models`,
+and with it torch, torchaudio and transformers, only inside `align` (the dotted
+arrow), so `inspect` and `--help` never pay for them.
+
+### Data Flow
+
+```mermaid
+flowchart LR
+    subgraph remote["Downloaded"]
+        hfdata[("Hugging Face datasets<br/>lrc-bench-audio, -vocals-htdemucs, -vocals-htdemucs-ft")]
+        hfmodels[("Hugging Face models<br/>w2v-bert-2.0-music-lyrics-ctc, sylla-600m-v1")]
+        pt[("PyTorch<br/>MMS_FA")]
+    end
+
+    subgraph cache[".cache/lrc-bench/"]
+        audio[("#lt;source#gt;/#lt;id#gt;.flac")]
+        emis[("emissions/#lt;aligner#gt;/#lt;source#gt;/#lt;id#gt;.pt")]
+    end
+
+    json[("alignments/*.json<br/>(in git)")]
+    browser(["browser"])
+
+    hfdata -- parquet --> dataset -- extracts --> audio
+    audio --> models
+    hfmodels & pt -- weights --> models
+    models <-- cached --> emis
+    models -- emissions, tokens --> viterbi -- frame spans --> models
+    models -- line spans --> cli -- save --> json
+    json -- load_all --> inspect
+    audio -- streamed --> inspect -- HTTP --> browser
+```
+
+`Dataset` decides where everything in the cache goes (`audio_path`,
+`emissions_path`); `Ctc.cached_emissions` reads and writes the emissions file it
+is given. Model weights are cached by Hugging Face and torch under `~/.cache`.
 
 ## Classes and Types
 
@@ -326,7 +337,8 @@ atomically.
 └── emissions/<aligner>/<source>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
 └── <aligner>[-star<C>[-words]]-<source>.json
-~/.cache/huggingface/                 # parquet shards and model weights
+~/.cache/huggingface/                 # parquet shards, w2v-BERT and Sylla weights
+~/.cache/torch/hub/                   # MMS_FA weights
 ```
 
 A run file holds the run's settings, a `created` timestamp and `tracks`, one
