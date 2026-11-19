@@ -5,6 +5,7 @@ alphabet, and splits a line into words of token ids. `viterbi.align` then finds
 where each line is in the emissions.
 """
 
+import hashlib
 import json
 import re
 import unicodedata
@@ -15,6 +16,7 @@ from typing import Any
 
 import soundfile as sf
 import torch
+import torchaudio
 import torchaudio.functional as AF
 
 from lyrics_aligner.alignments import Span
@@ -34,11 +36,14 @@ SPELLINGS = str.maketrans(
 class Ctc:
     """A CTC letter model whose emissions lyrics are force-aligned to.
 
-    Subclasses supply `labels`, and optionally `sep`, plus `load`, `logits` and
-    `words`. The network is loaded only when emissions aren't cached.
+    Subclasses supply `repo`, `revision` and `labels`, and optionally `sep`, plus
+    `load`, `logits` and `words`. The network is loaded only when emissions aren't
+    cached.
     """
 
     name: str
+    repo: str  # where the weights come from
+    revision: str  # the weights' version: a commit on the Hub, or a package version
     labels: dict[str, int]  # letter -> token id
     sep: int | None = None  # token the model was trained to put between words
 
@@ -75,6 +80,12 @@ class Ctc:
             tmp.replace(cache)
         return emissions.float()
 
+    @property
+    def emissions_key(self) -> str:
+        """A short hash of everything that determines the emissions, for the cache path."""
+        produced_by = [self.name, self.repo, self.revision, SR, FRAME, WINDOW, CONTEXT]
+        return hashlib.sha256(json.dumps(produced_by).encode()).hexdigest()[:8]
+
     @cached_property
     def model(self) -> torch.nn.Module:
         """The network, loaded on first use so cached runs skip it."""
@@ -109,6 +120,9 @@ class MmsFa(Ctc):
     """Meta's MMS model fine-tuned for alignment (`torchaudio.pipelines.MMS_FA`)."""
 
     name = "mms_fa"
+    repo = "torchaudio.pipelines.MMS_FA"
+    # the weights ship with torchaudio, so its version (without +cpu or +cu130) pins them
+    revision = f"torchaudio-{torchaudio.__version__.split('+')[0]}"
 
     @cached_property
     def labels(self) -> dict[str, int]:  # type: ignore[override]
@@ -134,12 +148,13 @@ class W2vBert(Ctc):
 
     name = "w2v_bert"
     repo = "mrfakename/w2v-bert-2.0-music-lyrics-ctc"
+    revision = "1be91455793f86de803ac0707303a0998e423ce1"
 
     @cached_property
     def labels(self) -> dict[str, int]:  # type: ignore[override]
         from huggingface_hub import hf_hub_download
 
-        vocab = hf_hub_download(self.repo, "vocab.json")
+        vocab = hf_hub_download(self.repo, "vocab.json", revision=self.revision)
         labels: dict[str, int] = json.loads(Path(vocab).read_text())
         return labels
 
@@ -150,14 +165,14 @@ class W2vBert(Ctc):
     def load(self) -> torch.nn.Module:
         from transformers import Wav2Vec2BertForCTC
 
-        return Wav2Vec2BertForCTC.from_pretrained(self.repo)
+        return Wav2Vec2BertForCTC.from_pretrained(self.repo, revision=self.revision)
 
     @cached_property
     def features(self) -> Callable[..., Any]:
         """The model's log-mel feature extractor."""
         from transformers import AutoFeatureExtractor
 
-        return AutoFeatureExtractor.from_pretrained(self.repo)
+        return AutoFeatureExtractor.from_pretrained(self.repo, revision=self.revision)
 
     def logits(self, wav: torch.Tensor) -> torch.Tensor:
         x = self.features(wav.numpy(), sampling_rate=SR, return_tensors="pt")
@@ -178,6 +193,7 @@ class Sylla(W2vBert):
 
     name = "sylla"
     repo = "radiant-lyrics/sylla-600m-v1"
+    revision = "0a228acf0c1351ad0e2734604ee921d497d861e8"
 
 
 ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla)}

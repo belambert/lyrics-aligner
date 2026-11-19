@@ -74,13 +74,19 @@ the full one. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
 and the others about 5.
 
 Each track's per-frame log-probabilities are cached in half precision under
-`.cache/lrc-bench/emissions/<aligner>/<source>/`, about 18MB a track for `w2v_bert`
-and `sylla`. Later runs with the same aligner and source, like a sweep over `--star`,
-reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignore
-the cache, or delete that folder after changing how emissions are computed.
+`.cache/lrc-bench/emissions/<aligner>/<key>/<source>/`, about 18MB a track for
+`w2v_bert` and `sylla`. Later runs with the same aligner and source, like a sweep
+over `--star`, reuse them, skip loading the model, and take seconds. `<key>` is a
+short hash of the model, its revision, the sample and frame rates and the
+windowing, so changing any of them computes fresh emissions rather than reusing
+stale ones; old keys' folders can be deleted. Pass `--no-cache` to ignore the cache.
+
+The Hugging Face models are pinned to a commit, and MMS_FA is versioned by
+torchaudio, so results don't drift when a model is updated upstream.
 
 The timings are saved to `alignments/<aligner>[-star<C>[-words]]-<source>.json` (times only,
-no lyrics), replacing any earlier run with the same name.
+no lyrics), replacing any earlier run with the same name. Each run also records its
+settings, the model revision, the device, the code's git commit and when it was made.
 
 ### On a Slurm GPU Machine
 

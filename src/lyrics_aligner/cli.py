@@ -100,6 +100,8 @@ def align(
             source=source.value,
             star=star,
             star_words=star_words,
+            revision=model.revision,
+            device=model.device,
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
@@ -113,7 +115,11 @@ def align_tracks(
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
         audio = ds.audio_path(track.id, source)
-        emissions = ds.emissions_path(model.name, source, track.id) if cache else None
+        emissions = (
+            ds.emissions_path(model.name, model.emissions_key, source, track.id)
+            if cache
+            else None
+        )
         lines = [line.text for line in track.lines]
         timings[track.id] = model(audio, lines, emissions)
 

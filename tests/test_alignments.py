@@ -1,3 +1,5 @@
+import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -34,6 +36,37 @@ def test_save_and_load(tmp_path: Path) -> None:
     path = alignments.save("mms_fa-x", timings, tmp_path, aligner="mms_fa")
     assert path == tmp_path / "mms_fa-x.json"
     assert alignments.load_all(tmp_path) == {"mms_fa-x": timings}
+
+
+def test_save_records_commit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(alignments, "commit", lambda: "f" * 40)
+    path = alignments.save("r", {}, tmp_path, aligner="sylla", device="cpu")
+    meta = json.loads(path.read_text())
+    assert list(meta) == ["aligner", "device", "commit", "created", "tracks"]
+    assert meta["commit"] == "f" * 40
+
+
+def test_commit() -> None:
+    sha = alignments.commit()
+    assert sha is None or len(sha) == 40  # None if the tests run outside git
+
+
+@pytest.mark.parametrize(
+    "error", [FileNotFoundError("git"), subprocess.CalledProcessError(128, "git")]
+)
+def test_commit_outside_git(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def run(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert alignments.commit() is None
+
+
+def test_loads_committed_runs() -> None:
+    # runs saved before the commit, revision and device were recorded still load
+    runs = alignments.load_all(Path(__file__).parents[1] / "alignments")
+    assert "mms_fa-htdemucs" in runs
+    assert all(len(tracks) == 55 for tracks in runs.values())
 
 
 def test_run_name() -> None:

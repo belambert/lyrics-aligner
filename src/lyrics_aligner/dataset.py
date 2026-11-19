@@ -94,9 +94,13 @@ class Dataset:
         tmp.replace(path)
         return path
 
-    def emissions_path(self, aligner: str, source: str, id: str) -> Path:
-        """Return where an aligner's emissions for a track's `source` audio are cached."""
-        return self.cache / "emissions" / aligner / source / f"{id}.pt"
+    def emissions_path(self, aligner: str, key: str, source: str, id: str) -> Path:
+        """Return where an aligner's emissions for a track's `source` audio are cached.
+
+        `key` stands for what produced them, such as the model revision and windowing,
+        so emissions made under other settings are never reused.
+        """
+        return self.cache / "emissions" / aligner / key / source / f"{id}.pt"
 
     def _shards_of(self, source: str) -> dict[str, Path]:
         """Map each track to the parquet file holding its audio from `source`."""

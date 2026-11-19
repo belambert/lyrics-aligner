@@ -2,6 +2,7 @@
 
 import json
 import statistics
+import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -64,11 +65,30 @@ def run_name(
     return "-".join(parts)
 
 
+def commit() -> str | None:
+    """Return the git commit this code is at, or None outside a git checkout."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip()
+
+
 def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
-    """Write an alignment run to `dir/<name>.json`; it holds timings only, no lyrics."""
+    """Write an alignment run to `dir/<name>.json`; it holds timings only, no lyrics.
+
+    Besides `meta`, the run records the code's git commit and when it was created.
+    """
     path = dir / f"{name}.json"
     dir.mkdir(parents=True, exist_ok=True)
-    data = {**meta, "created": datetime.now().isoformat(timespec="seconds")}
+    created = datetime.now().isoformat(timespec="seconds")
+    data = {**meta, "commit": commit(), "created": created}
 
     # one track per line keeps the file small and its diffs readable
     head = json.dumps(data)[:-1]

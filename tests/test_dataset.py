@@ -18,8 +18,8 @@ def test_audio_path(ds: Dataset) -> None:
 
 
 def test_emissions_path(ds: Dataset) -> None:
-    path = ds.emissions_path("sylla", "vocals", "a1")
-    assert path == ds.cache / "emissions/sylla/vocals/a1.pt"
+    path = ds.emissions_path("sylla", "0123abcd", "vocals", "a1")
+    assert path == ds.cache / "emissions/sylla/0123abcd/vocals/a1.pt"
     assert not path.exists()  # only a location; the aligner writes it
 
 

@@ -71,7 +71,7 @@ flowchart LR
 
     subgraph cache[".cache/lrc-bench/"]
         audio[("#lt;source#gt;/#lt;id#gt;.flac")]
-        emis[("emissions/#lt;aligner#gt;/#lt;source#gt;/#lt;id#gt;.pt")]
+        emis[("emissions/#lt;aligner#gt;/#lt;key#gt;/#lt;source#gt;/#lt;id#gt;.pt")]
     end
 
     json[("alignments/*.json<br/>(in git)")]
@@ -89,7 +89,10 @@ flowchart LR
 
 `Dataset` decides where everything in the cache goes (`audio_path`,
 `emissions_path`); `Ctc.cached_emissions` reads and writes the emissions file it
-is given. Model weights are cached by Hugging Face and torch under `~/.cache`.
+is given. The emissions path includes `Ctc.emissions_key`, a short hash of the
+aligner's name, `repo`, `revision`, `SR`, `FRAME`, `WINDOW` and `CONTEXT`, so
+changing any of them makes a new cache instead of reusing stale emissions. Model
+weights are cached by Hugging Face and torch under `~/.cache`.
 
 ## Classes and Types
 
@@ -154,6 +157,8 @@ classDiagram
     class Ctc {
         <<abstract>>
         name: str
+        repo: str
+        revision: str
         labels: dict~str, int~
         sep: int | None
         device: str
@@ -161,6 +166,7 @@ classDiagram
         star_words: bool
         model: nn.Module
         __call__(path, lines, cache) list~Span | None~
+        emissions_key: str
         cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
@@ -173,14 +179,12 @@ classDiagram
     }
     class W2vBert {
         name = "w2v_bert"
-        repo: str
         labels: dict~str, int~
         sep: int
         features: FeatureExtractor
     }
     class Sylla {
         name = "sylla"
-        repo: str
     }
 
     Ctc <|-- MmsFa
@@ -334,24 +338,32 @@ atomically.
 ├── original/<track id>.flac          # extracted from parquet on first use
 ├── htdemucs/<track id>.flac
 ├── htdemucs_ft/<track id>.flac
-└── emissions/<aligner>/<source>/<track id>.pt   # fp16 log-probs, ~18MB each
+└── emissions/<aligner>/<key>/<source>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
 └── <aligner>[-star<C>[-words]]-<source>.json
 ~/.cache/huggingface/                 # parquet shards, w2v-BERT and Sylla weights
 ~/.cache/torch/hub/                   # MMS_FA weights
 ```
 
-A run file holds the run's settings, a `created` timestamp and `tracks`, one
-track per line for readable diffs, with no lyrics.
+A run file holds the run's settings, the model `revision`, the `device`, the
+code's git `commit` (null outside a git checkout), a `created` timestamp and
+`tracks`, one track per line for readable diffs, with no lyrics. Runs saved before
+the revision, device and commit were recorded lack them; `load_all` reads only
+`tracks`, so they still load.
+
+W2vBert and Sylla pin their Hugging Face repos to a commit hash (`revision`),
+passed to `from_pretrained` and `hf_hub_download`. MMS_FA's weights ship with
+torchaudio, so its revision is the torchaudio version, without the `+cpu` or
+`+cu130` build suffix.
 
 ## Testing and CI
 
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
-| `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
-| `test_models.py`      | Text normalization, the aligner list, emission cache.                |
+| `test_dataset.py`     | Metadata loading, audio extraction, lazy download, cache paths.      |
+| `test_models.py`      | Text normalization, aligners, pinned revisions, emission cache key.  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
-| `test_alignments.py`  | Scoring and the save/load round trip.                                |
+| `test_alignments.py`  | Scoring, save/load round trip, recorded commit, committed runs.      |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
@@ -373,22 +385,6 @@ CI runs on pushes to `main` and on PRs:
 ## Suggestions
 
 Roughly in order of value for the effort.
-
-### Correctness and Reproducibility
-
-- **Key the emission cache on what produced it.** The cache path is
-  `<aligner>/<source>/<id>.pt`, so changing the windowing, the model revision or
-  the frame rate silently reuses stale emissions; the README asks you to delete
-  the folder by hand. Including a short hash of `(repo, revision, WINDOW,
-  CONTEXT, SR)` in the path, or storing it alongside and checking on load,
-  would make this safe.
-- **Pin model revisions.** `W2vBert` and `Sylla` load `repo` at its latest
-  revision, so results in the README can drift if upstream changes. Passing a
-  `revision=` commit hash to `from_pretrained` and `hf_hub_download` would fix
-  them, and would also feed the cache key above.
-- **Record more in run files.** Runs store aligner, source and star settings,
-  but not the code commit, model revision or device. Adding `git rev-parse
-  HEAD` and the revision makes old runs explainable.
 
 ### Evaluation
 
