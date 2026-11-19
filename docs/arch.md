@@ -315,8 +315,19 @@ track per line for readable diffs, with no lyrics.
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
 through `Dataset`'s `download` parameter, so they never touch the network or a
-real model. CI runs black and isort (`lint.yml`) and pytest (`test.yml`) on
-pushes to `main` and on PRs.
+real model.
+
+CI runs on pushes to `main` and on PRs:
+
+- `lint.yml` checks formatting with `uv run --only-dev black --check` and
+  `isort --check-only`, using the dev group's versions without installing the
+  project or torch.
+- `test.yml` runs `uv sync`, then `uv run mypy src tests` and `uv run pytest`.
+  It sets `UV_INDEX` to point the `pytorch-cuda` index at the CPU wheels, so the
+  runner installs `+cpu` torch instead of several GB of CUDA. PyPI is listed
+  first in the same variable because an index given that way isn't explicit and
+  would otherwise be searched for every package. A plain `uv sync` still gets
+  CUDA torch on Linux.
 
 ## Suggestions
 
@@ -387,16 +398,6 @@ Cached runs already take seconds, so model inference dominates a fresh run.
 
 ### Tooling
 
-- **Use CPU torch in CI.** `pyproject.toml` maps Linux to the CUDA 13 wheel
-  index, so the Ubuntu runner downloads several GB of CUDA torch it can't use.
-  Setting `UV_INDEX` or a CI-specific override to the CPU index would make CI
-  much faster.
-- **Run mypy in CI.** The README lists `uv run mypy src tests` but no workflow
-  runs it.
-- **Pin linters to the dev group.** `lint.yml` runs `uvx black` and `uvx
-  isort`, which take the latest releases rather than the versions in the dev
-  group, so a new black release can fail CI on unchanged code. `uv run black`
-  would use the pinned ones.
 - **Add an end-to-end smoke test.** No test exercises a real model. A tiny
   slow-marked test that aligns a few seconds of audio with `mms_fa` (small and
   bundled with torchaudio) would catch window and frame-rate mismatches that
