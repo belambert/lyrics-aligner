@@ -34,3 +34,10 @@ def test_save_and_load(tmp_path: Path) -> None:
     path = alignments.save("mms_fa-x", timings, tmp_path, aligner="mms_fa")
     assert path == tmp_path / "mms_fa-x.json"
     assert alignments.load_all(tmp_path) == {"mms_fa-x": timings}
+
+
+def test_run_name() -> None:
+    assert alignments.run_name("mms_fa", "htdemucs") == "mms_fa-htdemucs"
+    assert alignments.run_name("sylla", "original", 1.0) == "sylla-star1-original"
+    name = alignments.run_name("sylla", "htdemucs_ft", 0.75, star_words=True)
+    assert name == "sylla-star0.75-words-htdemucs_ft"

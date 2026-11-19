@@ -51,6 +51,19 @@ def score(tracks: Mapping[str, Track], timings: Timings) -> Score:
     )
 
 
+def run_name(
+    aligner: str, source: str, star: float | None = None, star_words: bool = False
+) -> str:
+    """Name a run `<aligner>[-star<C>[-words]]-<source>`, as its file is named."""
+    parts = [aligner]
+    if star is not None:
+        parts.append(f"star{star:g}")
+        if star_words:
+            parts.append("words")
+    parts.append(source)
+    return "-".join(parts)
+
+
 def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
     """Write an alignment run to `dir/<name>.json`; it holds timings only, no lyrics."""
     path = dir / f"{name}.json"
