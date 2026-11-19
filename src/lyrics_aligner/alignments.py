@@ -53,15 +53,15 @@ def score(tracks: Mapping[str, Track], timings: Timings) -> Score:
 
 
 def run_name(
-    model: str, source: str, star: float | None = None, star_words: bool = False
+    model: str, audio: str, star: float | None = None, star_words: bool = False
 ) -> str:
-    """Name a run `<model>[-star<C>[-words]]-<source>`, as its file is named."""
+    """Name a run `<model>[-star<C>[-words]]-<audio>`, as its file is named."""
     parts = [model]
     if star is not None:
         parts.append(f"star{star:g}")
         if star_words:
             parts.append("words")
-    parts.append(source)
+    parts.append(audio)
     return "-".join(parts)
 
 

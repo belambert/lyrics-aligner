@@ -23,7 +23,7 @@ def test_emissions_path(ds: Dataset) -> None:
     assert not path.exists()  # only a location; the model writes it
 
 
-def test_downloads_sources_lazily(ds: Dataset) -> None:
+def test_downloads_audio_lazily(ds: Dataset) -> None:
     repos: list[str] = []
     download = ds._download
 

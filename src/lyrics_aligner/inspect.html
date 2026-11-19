@@ -86,21 +86,21 @@
     <div id="artists"></div>
     <div class="controls">
       <audio controls preload="auto"></audio>
-      <div id="sources" class="seg" title="Audio source"></div>
+      <div id="audio-picker" class="seg" title="Audio"></div>
       <select id="timing" title="Timing to highlight by"></select>
       <select id="rate" title="Playback speed">
         <option>0.5</option><option>0.75</option><option selected>1</option>
       </select>
     </div>
-    <div class="help">Click a line to jump to it · space play/pause · ←/→ 5s · ↑/↓ previous/next line · s next source · t next timing</div>
+    <div class="help">Click a line to jump to it · space play/pause · ←/→ 5s · ↑/↓ previous/next line · s next audio · t next timing</div>
   </header>
   <div id="lyrics"></div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const audio = $("audio"), lyricsEl = $("#lyrics"), listEl = $("#tracks");
+const player = $("audio"), lyricsEl = $("#lyrics"), listEl = $("#tracks");
 let tracks = [], track = null, lineEls = [], cur = -2, manualScrollUntil = 0;
-let source = "original", timing = "reference";  // kept across tracks when they have them
+let audio = "original", timing = "reference";  // kept across tracks when they have them
 let spans = [];  // each line's {start, end} under the chosen timing, or null if untimed
 const CLOSE = 0.2;  // seconds off the reference start that still counts as a hit
 
@@ -136,7 +136,7 @@ async function select(id) {
   $("#title").textContent = track.title;
   $("#artists").textContent = track.artists.join(", ");
   document.title = `${track.title} · Lyrics Player`;
-  setSource(track.sources.includes(source) ? source : "original", false);
+  setAudio(track.audio.includes(audio) ? audio : "original", false);
   const timings = ["reference", ...Object.keys(track.alignments)];
   $("#timing").replaceChildren(...timings.map(n => new Option(n, n)));
   setTiming(timings.includes(timing) ? timing : "reference");
@@ -164,7 +164,7 @@ function setTiming(name) {
       el.children[1].classList.add(p && Math.abs(d) <= CLOSE ? "hit" : "miss");
       el.children[1].title = p ? `predicted ${fmt(p.start)}` : "no letters to align";
     }
-    el.onclick = () => { audio.currentTime = (spans[i] ?? l).start; audio.play(); };
+    el.onclick = () => { player.currentTime = (spans[i] ?? l).start; player.play(); };
     els.push(el);
     return el;
   });
@@ -172,19 +172,19 @@ function setTiming(name) {
   cur = -2;
 }
 
-// switching sources mid-song keeps the position and play state
-function setSource(s, keep = true) {
-  const t = audio.currentTime, playing = keep && !audio.paused;
-  source = s;
-  audio.src = `audio/${s}/${track.id}.flac`;
-  audio.defaultPlaybackRate = audio.playbackRate = +$("#rate").value;
+// switching audio mid-song keeps the position and play state
+function setAudio(s, keep = true) {
+  const t = player.currentTime, playing = keep && !player.paused;
+  audio = s;
+  player.src = `audio/${s}/${track.id}.flac`;
+  player.defaultPlaybackRate = player.playbackRate = +$("#rate").value;
   if (keep) {
-    audio.addEventListener("loadedmetadata", () => { audio.currentTime = t; if (playing) audio.play(); }, { once: true });
+    player.addEventListener("loadedmetadata", () => { player.currentTime = t; if (playing) player.play(); }, { once: true });
   }
-  $("#sources").replaceChildren(...track.sources.map(name => {
+  $("#audio-picker").replaceChildren(...track.audio.map(name => {
     const b = Object.assign(document.createElement("button"), { textContent: name });
     b.classList.toggle("sel", name === s);
-    b.onclick = () => name !== source && setSource(name);
+    b.onclick = () => name !== audio && setAudio(name);
     return b;
   }));
 }
@@ -198,7 +198,7 @@ function activeLine(t) {
 
 function tick() {
   if (track) {
-    const t = audio.currentTime, i = activeLine(t);
+    const t = player.currentTime, i = activeLine(t);
     if (i !== cur) {
       lineEls.forEach((el, j) => {
         el.classList.toggle("active", j === i);
@@ -216,22 +216,22 @@ function tick() {
 }
 
 function step(dir) {
-  const t = audio.currentTime, ls = spans;
+  const t = player.currentTime, ls = spans;
   const i = dir > 0 ? ls.findIndex(l => l && l.start > t + 0.05) : ls.findLastIndex(l => l && l.start < t - 0.5);
-  audio.currentTime = i >= 0 ? ls[i].start : dir > 0 ? audio.currentTime : 0;
+  player.currentTime = i >= 0 ? ls[i].start : dir > 0 ? player.currentTime : 0;
 }
 
 $("#filter").oninput = renderList;
 $("#timing").onchange = e => setTiming(e.target.value);
-$("#rate").onchange = e => { audio.defaultPlaybackRate = audio.playbackRate = +e.target.value; };
+$("#rate").onchange = e => { player.defaultPlaybackRate = player.playbackRate = +e.target.value; };
 for (const ev of ["wheel", "touchmove"]) lyricsEl.addEventListener(ev, () => { manualScrollUntil = Date.now() + 3000; });
 
 document.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || !track) return;
   const keys = {
-    " ": () => audio.paused ? audio.play() : audio.pause(),
-    ArrowLeft: () => { audio.currentTime -= 5; },
-    ArrowRight: () => { audio.currentTime += 5; },
+    " ": () => player.paused ? player.play() : player.pause(),
+    ArrowLeft: () => { player.currentTime -= 5; },
+    ArrowRight: () => { player.currentTime += 5; },
     ArrowUp: () => step(-1),
     ArrowDown: () => step(1),
     t: () => {
@@ -239,8 +239,8 @@ document.addEventListener("keydown", e => {
       setTiming(ts[(ts.indexOf(timing) + 1) % ts.length]);
     },
     s: () => {
-      const ss = track.sources;
-      if (ss.length > 1) setSource(ss[(ss.indexOf(source) + 1) % ss.length]);
+      const ss = track.audio;
+      if (ss.length > 1) setAudio(ss[(ss.indexOf(audio) + 1) % ss.length]);
     },
   };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }

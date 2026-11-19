@@ -57,7 +57,7 @@ class Handler(BaseHTTPRequestHandler):
         elif (
             (m := re.fullmatch(r"/audio/(\w+)/(\w+)\.flac", path))
             and m[2] in tracks
-            and m[1] in self.dataset.sources
+            and m[1] in self.dataset.audio
         ):
             self._audio(m[2], m[1])
         else:
@@ -69,13 +69,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json(
             asdict(self.dataset.tracks[id])
             | {
-                "sources": list(self.dataset.sources),
+                "audio": list(self.dataset.audio),
                 "alignments": {n: r[id] for n, r in runs.items() if id in r},
             }
         )
 
-    def _audio(self, id: str, source: str) -> None:
-        path = self.dataset.audio_path(id, source)
+    def _audio(self, id: str, audio: str) -> None:
+        path = self.dataset.audio_path(id, audio)
         size = path.stat().st_size
         try:
             rng = parse_range(self.headers.get("Range"), size)

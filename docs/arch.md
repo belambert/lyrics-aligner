@@ -76,8 +76,8 @@ flowchart LR
     end
 
     subgraph cache[".cache/lrc-bench/"]
-        audio[("#lt;source#gt;/#lt;id#gt;.flac")]
-        emis[("emissions/#lt;model#gt;/#lt;source#gt;/#lt;id#gt;.pt")]
+        audio[("#lt;audio#gt;/#lt;id#gt;.flac")]
+        emis[("emissions/#lt;model#gt;/#lt;audio#gt;/#lt;id#gt;.pt")]
     end
 
     json[("alignments/*.json<br/>(in git)")]
@@ -121,11 +121,11 @@ classDiagram
     }
     class Dataset {
         cache: Path
-        sources: Mapping~str, str~
+        audio: Mapping~str, str~
         tracks: dict~str, Track~
-        audio_path(id, source) Path
-        -_shards_of(source) dict~str, Path~
-        -_files(source) list~Path~
+        audio_path(id, audio) Path
+        -_shards_of(audio) dict~str, Path~
+        -_files(audio) list~Path~
     }
     class Score {
         <<frozen dataclass>>
@@ -213,9 +213,9 @@ can build its enum without importing torch, and a test checks the two agree.
 
 ## Workflows
 
-### Aligning a Source
+### Aligning Against Audio
 
-`lyrics-aligner align --model sylla --source htdemucs --star 1 --star-words`
+`lyrics-aligner align --model sylla --audio htdemucs --star 1 --star-words`
 
 ```mermaid
 sequenceDiagram
@@ -227,12 +227,12 @@ sequenceDiagram
     participant A as viterbi
     participant R as alignments
 
-    U->>C: align --model --source [--star] [--limit --no-save]
+    U->>C: align --model --audio [--star] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
     C->>M: MODELS[name](device, star, star_words)
     loop each track (first N with --limit)
-        C->>D: audio_path(id, source)
+        C->>D: audio_path(id, audio)
         D-->>C: .flac (extracted on first use)
         C->>M: model(path, line texts, cache path)
         alt emissions cached
@@ -313,10 +313,10 @@ sequenceDiagram
     H-->>B: id, title, artists, duration for every track
     B->>H: GET /api/tracks/{id}
     H->>R: load_all(alignments/)
-    H-->>B: track lines + sources + this track's runs
-    B->>H: GET /audio/{source}/{id}.flac (Range)
-    H->>D: audio_path(id, source)
-    Note over D: first use of a source downloads<br/>its whole dataset (under a lock)
+    H-->>B: track lines + audio + this track's runs
+    B->>H: GET /audio/{audio}/{id}.flac (Range)
+    H->>D: audio_path(id, audio)
+    Note over D: first use of any audio downloads<br/>its whole dataset (under a lock)
     H-->>B: 200 or 206 partial content, streamed in 64KB chunks
     B->>B: tick(): highlight active line, show error d per line
 ```
@@ -330,7 +330,7 @@ without a restart.
 `scripts/align.sbatch` wraps one `align` invocation with one GPU, 16GB and a
 1-hour limit, logging to `logs/`. Each job writes its own
 `alignments/<run>.json`, so jobs for different runs can go in parallel. Jobs
-for the same model and source share the emissions cache, which is written
+for the same model and audio share the emissions cache, which is written
 atomically.
 
 ## Storage Layout
@@ -340,9 +340,9 @@ atomically.
 ├── original/<track id>.flac          # extracted from parquet on first use
 ├── htdemucs/<track id>.flac
 ├── htdemucs_ft/<track id>.flac
-└── emissions/<model>/<source>/<track id>.pt   # fp16 log-probs, ~18MB each
+└── emissions/<model>/<audio>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
-└── <model>[-star<C>[-words]]-<source>.json
+└── <model>[-star<C>[-words]]-<audio>.json
 ~/.cache/huggingface/                 # parquet shards, w2v-BERT and Sylla weights
 ~/.cache/torch/hub/                   # MMS_FA weights
 ```
@@ -354,7 +354,7 @@ track per line for readable diffs, with no lyrics.
 
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
-| `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
+| `test_dataset.py`     | Metadata loading, audio extraction, lazy per-audio download.         |
 | `test_models.py`      | Text normalization, the model list, emission cache.                  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
@@ -384,7 +384,7 @@ Roughly in order of value for the effort.
 ### Correctness and Reproducibility
 
 - **Key the emission cache on what produced it.** The cache path is
-  `<model>/<source>/<id>.pt`, so changing the windowing, the model revision or
+  `<model>/<audio>/<id>.pt`, so changing the windowing, the model revision or
   the frame rate silently reuses stale emissions; the README asks you to delete
   the folder by hand. Including a short hash of `(repo, revision, WINDOW,
   CONTEXT, SR)` in the path, or storing it alongside and checking on load,
@@ -393,7 +393,7 @@ Roughly in order of value for the effort.
   revision, so results in the README can drift if upstream changes. Passing a
   `revision=` commit hash to `from_pretrained` and `hf_hub_download` would fix
   them, and would also feed the cache key above.
-- **Record more in run files.** Runs store model, source and star settings,
+- **Record more in run files.** Runs store model, audio and star settings,
   but not the code commit, model revision or device. Adding `git rev-parse
   HEAD` and the revision makes old runs explainable.
 

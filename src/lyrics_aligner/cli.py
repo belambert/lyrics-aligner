@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING, Annotated
 import typer
 
 from lyrics_aligner import alignments
-from lyrics_aligner.dataset import SOURCES, Dataset, Track
+from lyrics_aligner.dataset import AUDIO, Dataset, Track
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
     from lyrics_aligner.models import Ctc
 
 app = typer.Typer(no_args_is_help=True)
-Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
+Audio = StrEnum("Audio", {a: a for a in AUDIO})  # type: ignore[misc]
 # keep in step with models.MODELS, which is slow to import
 Model = StrEnum("Model", {m: m for m in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
 
@@ -47,7 +47,7 @@ def inspect(
 
 # align's options, named so its signature reads as a list of settings
 ModelOpt = Annotated[Model, typer.Option(help="Model to align with.")]
-SourceOpt = Annotated[Source, typer.Option(help="Audio to align against.")]
+AudioOpt = Annotated[Audio, typer.Option(help="Audio to align against.")]
 StarOpt = Annotated[
     float | None,
     typer.Option(help="Add a garbage token between lines with this cost per frame."),
@@ -68,7 +68,7 @@ CacheOpt = Annotated[
 @app.command()
 def align(
     model: ModelOpt = Model["mms_fa"],
-    source: SourceOpt = Source["htdemucs"],
+    audio: AudioOpt = Audio["htdemucs"],
     star: StarOpt = None,
     star_words: StarWordsOpt = False,
     limit: LimitOpt = None,
@@ -89,15 +89,15 @@ def align(
     ds = Dataset()
     ctc = MODELS[model.value](device or pick_device(), star, star_words)
     tracks = list(ds.tracks.values())[:limit]
-    timings = align_tracks(ds, ctc, tracks, source.value, cache)
+    timings = align_tracks(ds, ctc, tracks, audio.value, cache)
 
-    name = alignments.run_name(ctc.name, source.value, star, star_words)
+    name = alignments.run_name(ctc.name, audio.value, star, star_words)
     if save:
         path = alignments.save(
             name,
             timings,
             model=ctc.name,
-            source=source.value,
+            audio=audio.value,
             star=star,
             star_words=star_words,
         )
@@ -106,16 +106,16 @@ def align(
 
 
 def align_tracks(
-    ds: Dataset, model: "Ctc", tracks: list[Track], source: str, cache: bool
+    ds: Dataset, model: "Ctc", tracks: list[Track], audio: str, cache: bool
 ) -> dict[str, list[alignments.Span | None]]:
-    """Time each track's lines against its audio from `source`, printing progress."""
+    """Time each track's lines against its `audio`, printing progress."""
     timings = {}
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
-        audio = ds.audio_path(track.id, source)
-        emissions = ds.emissions_path(model.name, source, track.id) if cache else None
+        path = ds.audio_path(track.id, audio)
+        emissions = ds.emissions_path(model.name, audio, track.id) if cache else None
         lines = [line.text for line in track.lines]
-        timings[track.id] = model(audio, lines, emissions)
+        timings[track.id] = model(path, lines, emissions)
 
         elapsed = time.monotonic() - start
         artists = ", ".join(track.artists)
