@@ -9,7 +9,7 @@ from conftest import AUDIO
 
 from lyrics_aligner import alignments
 from lyrics_aligner.dataset import Dataset
-from lyrics_aligner.player import make_server, parse_range
+from lyrics_aligner.inspect import make_server, parse_range
 
 
 @pytest.fixture

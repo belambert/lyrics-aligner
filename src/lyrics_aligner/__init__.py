@@ -1,1 +1,1 @@
-"""Align lyrics to Spotify tracks and publish the synced lyrics to LRCLIB."""
+"""Experiments with lyrics-to-audio forced alignment on LRC-Bench Audio."""
