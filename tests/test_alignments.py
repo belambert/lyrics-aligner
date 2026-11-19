@@ -31,7 +31,7 @@ def test_score() -> None:
 
 def test_save_and_load(tmp_path: Path) -> None:
     timings = {"t": [(1.0, 2.5), None]}
-    path = alignments.save("mms_fa-x", timings, tmp_path, aligner="mms_fa")
+    path = alignments.save("mms_fa-x", timings, tmp_path, model="mms_fa")
     assert path == tmp_path / "mms_fa-x.json"
     assert alignments.load_all(tmp_path) == {"mms_fa-x": timings}
 

@@ -1,4 +1,4 @@
-"""Save, load and score aligners' line timings."""
+"""Save, load and score runs' line timings."""
 
 import json
 import statistics
@@ -53,10 +53,10 @@ def score(tracks: Mapping[str, Track], timings: Timings) -> Score:
 
 
 def run_name(
-    aligner: str, source: str, star: float | None = None, star_words: bool = False
+    model: str, source: str, star: float | None = None, star_words: bool = False
 ) -> str:
-    """Name a run `<aligner>[-star<C>[-words]]-<source>`, as its file is named."""
-    parts = [aligner]
+    """Name a run `<model>[-star<C>[-words]]-<source>`, as its file is named."""
+    parts = [model]
     if star is not None:
         parts.append(f"star{star:g}")
         if star_words:

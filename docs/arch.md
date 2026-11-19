@@ -77,7 +77,7 @@ flowchart LR
 
     subgraph cache[".cache/lrc-bench/"]
         audio[("#lt;source#gt;/#lt;id#gt;.flac")]
-        emis[("emissions/#lt;aligner#gt;/#lt;source#gt;/#lt;id#gt;.pt")]
+        emis[("emissions/#lt;model#gt;/#lt;source#gt;/#lt;id#gt;.pt")]
     end
 
     json[("alignments/*.json<br/>(in git)")]
@@ -207,7 +207,7 @@ Key aliases:
 if they have one) plus three hooks (`load`, `logits`, `words`), and the base
 class handles windowed inference, the emission cache (`cached_emissions`) and
 the call into `viterbi.align`. Labels are `cached_property`s, so a subclass
-downloads its vocabulary only when it first splits a line. `ALIGNERS` maps each
+downloads its vocabulary only when it first splits a line. `MODELS` maps each
 subclass's `name` to the class; the CLI keeps a parallel hard-coded list so it
 can build its enum without importing torch, and a test checks the two agree.
 
@@ -215,7 +215,7 @@ can build its enum without importing torch, and a test checks the two agree.
 
 ### Aligning a Source
 
-`lyrics-aligner align --aligner sylla --source htdemucs --star 1 --star-words`
+`lyrics-aligner align --model sylla --source htdemucs --star 1 --star-words`
 
 ```mermaid
 sequenceDiagram
@@ -227,10 +227,10 @@ sequenceDiagram
     participant A as viterbi
     participant R as alignments
 
-    U->>C: align --aligner --source [--star] [--limit --no-save]
+    U->>C: align --model --source [--star] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
-    C->>M: ALIGNERS[name](device, star, star_words)
+    C->>M: MODELS[name](device, star, star_words)
     loop each track (first N with --limit)
         C->>D: audio_path(id, source)
         D-->>C: .flac (extracted on first use)
@@ -330,7 +330,7 @@ without a restart.
 `scripts/align.sbatch` wraps one `align` invocation with one GPU, 16GB and a
 1-hour limit, logging to `logs/`. Each job writes its own
 `alignments/<run>.json`, so jobs for different runs can go in parallel. Jobs
-for the same aligner and source share the emissions cache, which is written
+for the same model and source share the emissions cache, which is written
 atomically.
 
 ## Storage Layout
@@ -340,9 +340,9 @@ atomically.
 ├── original/<track id>.flac          # extracted from parquet on first use
 ├── htdemucs/<track id>.flac
 ├── htdemucs_ft/<track id>.flac
-└── emissions/<aligner>/<source>/<track id>.pt   # fp16 log-probs, ~18MB each
+└── emissions/<model>/<source>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
-└── <aligner>[-star<C>[-words]]-<source>.json
+└── <model>[-star<C>[-words]]-<source>.json
 ~/.cache/huggingface/                 # parquet shards, w2v-BERT and Sylla weights
 ~/.cache/torch/hub/                   # MMS_FA weights
 ```
@@ -355,7 +355,7 @@ track per line for readable diffs, with no lyrics.
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
-| `test_models.py`      | Text normalization, the aligner list, emission cache.                |
+| `test_models.py`      | Text normalization, the model list, emission cache.                  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
 | `test_files.py`       | Atomic writes, and keeping the old file when a write fails.          |
@@ -384,7 +384,7 @@ Roughly in order of value for the effort.
 ### Correctness and Reproducibility
 
 - **Key the emission cache on what produced it.** The cache path is
-  `<aligner>/<source>/<id>.pt`, so changing the windowing, the model revision or
+  `<model>/<source>/<id>.pt`, so changing the windowing, the model revision or
   the frame rate silently reuses stale emissions; the README asks you to delete
   the folder by hand. Including a short hash of `(repo, revision, WINDOW,
   CONTEXT, SR)` in the path, or storing it alongside and checking on load,
@@ -393,7 +393,7 @@ Roughly in order of value for the effort.
   revision, so results in the README can drift if upstream changes. Passing a
   `revision=` commit hash to `from_pretrained` and `hf_hub_download` would fix
   them, and would also feed the cache key above.
-- **Record more in run files.** Runs store aligner, source and star settings,
+- **Record more in run files.** Runs store model, source and star settings,
   but not the code commit, model revision or device. Adding `git rev-parse
   HEAD` and the revision makes old runs explainable.
 
@@ -425,9 +425,9 @@ Cached runs already take seconds, so model inference dominates a fresh run.
 
 ### Structure
 
-- **Register aligners without importing torch.** The CLI's hard-coded aligner
-  list duplicates `ALIGNERS`. Moving names and class paths into a light
-  `aligners.py` registry, with classes imported on demand, removes the
+- **Register models without importing torch.** The CLI's hard-coded model
+  list duplicates `MODELS`. Moving names and class paths into a light
+  `registry.py`, with classes imported on demand, removes the
   duplication and the guarding test.
 - **Make alignment settings a value.** `star` and `star_words` are threaded
   through the constructor, `align`, the run name and the run metadata

@@ -178,7 +178,7 @@ class Sylla(W2vBert):
     repo = "radiant-lyrics/sylla-600m-v1"
 
 
-ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla)}
+MODELS: dict[str, type[Ctc]] = {m.name: m for m in (MmsFa, W2vBert, Sylla)}
 
 
 # Text and audio
@@ -198,7 +198,7 @@ def ascii_words(text: str) -> list[str]:
 
 
 def load(path: Path) -> torch.Tensor:
-    """Read audio as mono at the aligners' sample rate."""
+    """Read audio as mono at the models' sample rate."""
     wav, sr = sf.read(path, dtype="float32", always_2d=True)
     return AF.resample(torch.from_numpy(wav.mean(1)), sr, SR)
 
