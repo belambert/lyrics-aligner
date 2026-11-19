@@ -11,8 +11,8 @@ AUDIO = {"original": bytes(range(256)) * 4, "vocals": b"just the vocals"}
 
 @pytest.fixture
 def ds(tmp_path: Path) -> Dataset:
-    """A two-track dataset with an original and a vocals source."""
-    for source, audio in AUDIO.items():
+    """A two-track dataset with original and vocals audio."""
+    for name, audio in AUDIO.items():
         rows = [
             {
                 "spotify_track_id": id,
@@ -24,13 +24,13 @@ def ds(tmp_path: Path) -> Dataset:
             }
             for id in ["a1", "b2"]
         ]
-        (tmp_path / source / "data").mkdir(parents=True)
+        (tmp_path / name / "data").mkdir(parents=True)
         pq.write_table(
-            pa.Table.from_pylist(rows), tmp_path / source / "data/train-0.parquet"
+            pa.Table.from_pylist(rows), tmp_path / name / "data/train-0.parquet"
         )
 
     return Dataset(
         cache=tmp_path / "cache",
-        sources={"original": "user/original", "vocals": "user/vocals"},
+        audio={"original": "user/original", "vocals": "user/vocals"},
         download=lambda repo: tmp_path / repo.removeprefix("user/"),
     )

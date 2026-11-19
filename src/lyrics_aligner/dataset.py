@@ -12,8 +12,8 @@ from huggingface_hub import snapshot_download
 from lyrics_aligner.files import atomic_write
 
 ORIGINAL = "original"
-# every source is the same tracks and lines, with different audio
-SOURCES = {
+# every kind of audio has the same tracks and lines
+AUDIO = {
     ORIGINAL: "blambert/lrc-bench-audio",
     "htdemucs": "blambert/lrc-bench-vocals-htdemucs",
     "htdemucs_ft": "blambert/lrc-bench-vocals-htdemucs-ft",
@@ -46,20 +46,20 @@ def download(repo: str) -> Path:
 
 
 class Dataset:
-    """The benchmark's tracks, with each source's audio extracted to `cache/<source>/`.
+    """The benchmark's tracks, with each audio extracted to `cache/<audio>/`.
 
-    A source's dataset is only downloaded once its audio is first needed. The cache
+    An audio's dataset is only downloaded once it is first needed. The cache
     also holds each model's emissions; this class decides where everything goes.
     """
 
     def __init__(
         self,
         cache: Path = Path(".cache/lrc-bench"),
-        sources: Mapping[str, str] = SOURCES,
+        audio: Mapping[str, str] = AUDIO,
         download: Callable[[str], Path] = download,
     ) -> None:
         self.cache = cache
-        self.sources = sources
+        self.audio = audio
         self._download = download
         self._shards: dict[str, dict[str, Path]] = {ORIGINAL: {}}
         self._lock = threading.Lock()
@@ -78,36 +78,36 @@ class Dataset:
                 self.tracks[t.id] = t
                 self._shards[ORIGINAL][t.id] = f
 
-    def audio_path(self, id: str, source: str = ORIGINAL) -> Path:
-        """Return the path of a track's FLAC audio from `source`, extracting it on first use."""
-        path = self.cache / source / f"{id}.flac"
+    def audio_path(self, id: str, audio: str = ORIGINAL) -> Path:
+        """Return the path of a track's `audio` as FLAC, extracting it on first use."""
+        path = self.cache / audio / f"{id}.flac"
         if path.exists():
             return path
 
-        rows = pads.dataset(self._shards_of(source)[id]).to_table(
+        rows = pads.dataset(self._shards_of(audio)[id]).to_table(
             columns=["audio"], filter=pads.field("spotify_track_id") == id
         )
-        audio = rows.column("audio")[0].as_py()["bytes"]
+        data = rows.column("audio")[0].as_py()["bytes"]
         with atomic_write(path) as tmp:
-            tmp.write_bytes(audio)
+            tmp.write_bytes(data)
         return path
 
-    def emissions_path(self, model: str, source: str, id: str) -> Path:
-        """Return where a model's emissions for a track's `source` audio are cached."""
-        return self.cache / "emissions" / model / source / f"{id}.pt"
+    def emissions_path(self, model: str, audio: str, id: str) -> Path:
+        """Return where a model's emissions for a track's `audio` are cached."""
+        return self.cache / "emissions" / model / audio / f"{id}.pt"
 
-    def _shards_of(self, source: str) -> dict[str, Path]:
-        """Map each track to the parquet file holding its audio from `source`."""
+    def _shards_of(self, audio: str) -> dict[str, Path]:
+        """Map each track to the parquet file holding its `audio`."""
         with self._lock:
-            if source not in self._shards:
-                self._shards[source] = {
+            if audio not in self._shards:
+                self._shards[audio] = {
                     id: f
-                    for f in self._files(source)
+                    for f in self._files(audio)
                     for id in pq.read_table(f, columns=["spotify_track_id"])
                     .column(0)
                     .to_pylist()
                 }
-            return self._shards[source]
+            return self._shards[audio]
 
-    def _files(self, source: str) -> list[Path]:
-        return sorted(self._download(self.sources[source]).glob("data/*.parquet"))
+    def _files(self, audio: str) -> list[Path]:
+        return sorted(self._download(self.audio[audio]).glob("data/*.parquet"))

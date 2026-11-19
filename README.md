@@ -11,21 +11,21 @@ recordings with line-level timings checked by ear.
 The datasets aren't public, so you need a Hugging Face token with access to them, in
 `HF_TOKEN` or from `hf auth login`.
 
-## Audio Sources
+## Audio
 
-Every source has the same tracks and reference lines, with different audio. Each is a
-separate Hugging Face dataset, downloaded the first time its audio is needed:
+Every kind of audio has the same tracks and reference lines. Each is a separate
+Hugging Face dataset, downloaded the first time it's needed:
 
-| Source        | Dataset                                                                                               | Audio                    | Size  |
+| Audio         | Dataset                                                                                               | Contents                 | Size  |
 |---------------|-------------------------------------------------------------------------------------------------------|--------------------------|-------|
 | `original`    | [lrc-bench-audio](https://huggingface.co/datasets/blambert/lrc-bench-audio)                           | Full recording           | 1.1GB |
 | `htdemucs`    | [lrc-bench-vocals-htdemucs](https://huggingface.co/datasets/blambert/lrc-bench-vocals-htdemucs)       | Demucs vocals            | 785MB |
 | `htdemucs_ft` | [lrc-bench-vocals-htdemucs-ft](https://huggingface.co/datasets/blambert/lrc-bench-vocals-htdemucs-ft) | Fine-tuned Demucs vocals | 773MB |
 
-To add a source, upload a dataset with the same columns and add it to `SOURCES` in
+To add audio, upload a dataset with the same columns and add it to `AUDIO` in
 `src/lyrics_aligner/dataset.py`.
 
-Each track's audio is extracted to `.cache/lrc-bench/<source>/<track id>.flac` on
+Each track's audio is extracted to `.cache/lrc-bench/<audio>/<track id>.flac` on
 first use, and read from there afterwards. In code:
 
 ```python
@@ -39,10 +39,10 @@ for id, track in ds.tracks.items():
 
 ## Aligning
 
-Time every track's lyric lines against a source with one of the models, and score
-the result:
+Time every track's lyric lines against one kind of audio with one of the models, and
+score the result:
 
-    uv run lyrics-aligner align --model mms_fa --source htdemucs
+    uv run lyrics-aligner align --model mms_fa --audio htdemucs
 
 Each is a CTC letter model: a line's letters are force-aligned to the model's
 per-frame letter probabilities by Viterbi search, and the line runs from its first
@@ -74,12 +74,12 @@ the full one. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
 and the others about 5.
 
 Each track's per-frame log-probabilities are cached in half precision under
-`.cache/lrc-bench/emissions/<model>/<source>/`, about 18MB a track for `w2v_bert`
-and `sylla`. Later runs with the same model and source, like a sweep over `--star`,
+`.cache/lrc-bench/emissions/<model>/<audio>/`, about 18MB a track for `w2v_bert`
+and `sylla`. Later runs with the same model and audio, like a sweep over `--star`,
 reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignore
 the cache, or delete that folder after changing how emissions are computed.
 
-The timings are saved to `alignments/<model>[-star<C>[-words]]-<source>.json` (times only,
+The timings are saved to `alignments/<model>[-star<C>[-words]]-<audio>.json` (times only,
 no lyrics), replacing any earlier run with the same name.
 
 ### On a Slurm GPU Machine
@@ -87,7 +87,7 @@ no lyrics), replacing any earlier run with the same name.
 `scripts/align.sbatch` runs one alignment through Slurm, passing its arguments on:
 
     mkdir -p logs
-    sbatch scripts/align.sbatch --model sylla --source original
+    sbatch scripts/align.sbatch --model sylla --audio original
 
 ### Score
 
@@ -132,8 +132,8 @@ Check timings by ear in a player that highlights each lyric line in time:
 This opens a local player in your browser. Pick a track from the list, click a line
 to jump to it, and use the keyboard to get around: space plays and pauses, ←/→ skip
 5s, and ↑/↓ go to the previous or next line. Lowering the speed helps when checking
-timings closely. Switch between sources with the buttons above the lyrics, or `s`;
-playback carries on from the same point. The first time you pick a source, its
+timings closely. Switch between kinds of audio with the buttons above the lyrics, or
+`s`; playback carries on from the same point. The first time you pick one, its
 dataset downloads, so it takes a while to start.
 
 To check an alignment, pick it from the timing menu (or press `t`). The highlight
