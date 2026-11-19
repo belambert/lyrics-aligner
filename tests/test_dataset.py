@@ -1,5 +1,4 @@
-from pathlib import Path
-
+import datasets
 from conftest import AUDIO
 
 from lyrics_aligner.dataset import Dataset
@@ -25,13 +24,13 @@ def test_emissions_path(ds: Dataset) -> None:
 
 def test_downloads_audio_lazily(ds: Dataset) -> None:
     repos: list[str] = []
-    download = ds._download
+    load = ds._load
 
-    def logged(repo: str) -> Path:
+    def logged(repo: str) -> datasets.Dataset:
         repos.append(repo)
-        return download(repo)
+        return load(repo)
 
-    ds._download = logged
+    ds._load = logged
 
     ds.audio_path("a1")
     assert repos == []

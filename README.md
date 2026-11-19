@@ -25,6 +25,8 @@ Hugging Face dataset, downloaded the first time it's needed:
 To add audio, upload a dataset with the same columns and add it to `AUDIO` in
 `src/lyrics_aligner/dataset.py`.
 
+They're loaded with Hugging Face `datasets`, which keeps the download and an Arrow
+copy of it under `~/.cache/huggingface/`, so expect about twice the sizes above.
 Each track's audio is extracted to `.cache/lrc-bench/<audio>/<track id>.flac` on
 first use, and read from there afterwards. In code:
 

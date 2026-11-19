@@ -1,7 +1,6 @@
 from pathlib import Path
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+import datasets
 import pytest
 
 from lyrics_aligner.dataset import Dataset
@@ -12,8 +11,17 @@ AUDIO = {"original": bytes(range(256)) * 4, "vocals": b"just the vocals"}
 @pytest.fixture
 def ds(tmp_path: Path) -> Dataset:
     """A two-track dataset with original and vocals audio."""
-    for name, audio in AUDIO.items():
-        rows = [
+    return Dataset(
+        cache=tmp_path / "cache",
+        audio={"original": "user/original", "vocals": "user/vocals"},
+        load=lambda repo: hf_dataset(AUDIO[repo.removeprefix("user/")]),
+    )
+
+
+def hf_dataset(audio: bytes) -> datasets.Dataset:
+    """Two tracks laid out like the benchmark's datasets, with `audio` plus the id."""
+    return datasets.Dataset.from_list(
+        [
             {
                 "spotify_track_id": id,
                 "title": f"Song {id}",
@@ -24,13 +32,4 @@ def ds(tmp_path: Path) -> Dataset:
             }
             for id in ["a1", "b2"]
         ]
-        (tmp_path / name / "data").mkdir(parents=True)
-        pq.write_table(
-            pa.Table.from_pylist(rows), tmp_path / name / "data/train-0.parquet"
-        )
-
-    return Dataset(
-        cache=tmp_path / "cache",
-        audio={"original": "user/original", "vocals": "user/vocals"},
-        download=lambda repo: tmp_path / repo.removeprefix("user/"),
     )

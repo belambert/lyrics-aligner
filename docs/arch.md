@@ -87,7 +87,7 @@ flowchart LR
     json[("alignments/*.json<br/>(in git)")]
     browser(["browser"])
 
-    hfdata -- parquet --> dataset -- extracts --> audio
+    hfdata -- datasets --> dataset -- extracts --> audio
     audio --> models
     hfmodels & pt -- weights --> models
     models <-- cached --> emis
@@ -128,8 +128,8 @@ classDiagram
         audio: Mapping~str, str~
         tracks: dict~str, Track~
         audio_path(id, audio) Path
-        -_shards_of(audio) dict~str, Path~
-        -_files(audio) list~Path~
+        emissions_path(model, audio, id) Path
+        -_rows(audio) tuple~HF Dataset, dict~str, int~~
     }
     class Score {
         <<frozen dataclass>>
@@ -232,7 +232,7 @@ sequenceDiagram
 
     U->>C: align --model --audio [--star --star-cost] [--limit --no-save]
     C->>D: Dataset()
-    D->>D: download original parquet, read metadata
+    D->>D: load_dataset(original), read metadata
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     loop each track (first N with --limit)
         C->>D: audio_path(id, audio)
@@ -346,13 +346,13 @@ atomically.
 
 ```text
 .cache/lrc-bench/                     # gitignored
-├── original/<track id>.flac          # extracted from parquet on first use
+├── original/<track id>.flac          # extracted from the dataset on first use
 ├── htdemucs/<track id>.flac
 ├── htdemucs_ft/<track id>.flac
 └── emissions/<model>/<audio>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
 └── <model>[-star<C>[-words]]-<audio>.json
-~/.cache/huggingface/                 # parquet shards, w2v-BERT and Sylla weights
+~/.cache/huggingface/                 # datasets (parquet and Arrow), w2v-BERT and Sylla weights
 ~/.cache/torch/hub/                   # MMS_FA weights
 ```
 
@@ -370,8 +370,8 @@ track per line for readable diffs, with no lyrics.
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
-Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
-through `Dataset`'s `download` parameter, so they never touch the network or a
+Tests use a synthetic two-track in-memory dataset (`tests/conftest.py`) injected
+through `Dataset`'s `load` parameter, so they never touch the network or a
 real model.
 
 CI runs on pushes to `main` and on PRs:
