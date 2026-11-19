@@ -101,6 +101,12 @@ or late.
 
 ### Results
 
+Every run in `alignments/`, best first. Rescore them all and print this table with:
+
+    uv run lyrics-aligner score
+
+This only needs the reference timings, not the audio or the models.
+
 | Run                             | Within 0.2s | 0.5s  | 1s    | 5s    | Median \|d\| | Mean \|d\| |
 |---------------------------------|-------------|-------|-------|-------|--------------|------------|
 | `sylla-star1-words-original`    | 71.7%       | 90.8% | 96.1% | 98.8% | 0.12s        | 0.43s      |

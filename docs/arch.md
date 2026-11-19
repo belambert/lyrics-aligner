@@ -12,18 +12,19 @@ does three things:
 1. **Load** the LRC-Bench Audio benchmark (55 tracks with line timings checked by
    ear) and its separated-vocals variants from Hugging Face.
 2. **Align** each track's lyric lines to its audio with a CTC letter model and a
-   custom Viterbi search, then save and score the line timings.
+   custom Viterbi search, then save and score the line timings. `score` rescores
+   every saved run into the README's results table.
 3. **Play** tracks in a local web player that highlights lyrics in time, against
    either the reference or any saved alignment run.
 
-The whole package is about 750 lines of Python plus a 250-line HTML page:
+The whole package is about 800 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 106   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 123   | Typer app with the `align`, `score` and `inspect` commands.  |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
 | `align.py`      | 311   | CTC models, emission caching, token graph, Viterbi search.   |
-| `alignments.py` | 77    | Saving, loading and scoring alignment runs.                  |
+| `alignments.py` | 105   | Saving, loading and scoring runs; the results table.         |
 | `player.py`     | 134   | Stdlib HTTP server for the player API and audio streaming.   |
 | `player.html`   | 252   | Single-page player UI in vanilla JS.                         |
 
@@ -44,7 +45,7 @@ flowchart LR
         cli["cli.py<br/>Typer app"]
         dataset["dataset.py<br/>Dataset, Track, Line"]
         align["align.py<br/>Ctc models, align, viterbi"]
-        runs["alignments.py<br/>save, load_all, score"]
+        runs["alignments.py<br/>save, load_all, score, table"]
         player["player.py<br/>HTTP server"]
         html["player.html<br/>browser UI"]
     end
@@ -58,6 +59,7 @@ flowchart LR
     cli -- align --> dataset
     cli -- align --> align
     cli -- align --> runs
+    cli -- score --> dataset & runs
     cli -- inspect --> player
     player --> dataset
     player --> runs
@@ -74,7 +76,7 @@ flowchart LR
 Dependencies between modules point one way: `cli` and `player` sit on top,
 `align` depends only on `alignments.Span`, and `alignments` depends only on
 `dataset.Track`. Torch, torchaudio and transformers are imported lazily, so
-`inspect` and `--help` never pay for them.
+`score`, `inspect` and `--help` never pay for them.
 
 ## Classes and Types
 
@@ -214,6 +216,16 @@ sequenceDiagram
 The model is a `cached_property`, so when every track's emissions are cached it
 is never loaded and a sweep over `--star` takes seconds.
 
+### Scoring Saved Runs
+
+`lyrics-aligner score [--dir alignments]`
+
+`Dataset()` reads the reference lines from the original parquet, with no audio
+extracted. Each run from `load_all` is scored with `score`, and `table` formats
+the results as the README's Markdown table: best within 0.2s first, ties broken
+by each looser threshold, then lower mean error, then name. Paste it over the
+README's Results table after adding a run or changing a metric.
+
 ### Inside `align`
 
 `align` turns each line into a flat token sequence, runs Viterbi, then maps
@@ -310,7 +322,8 @@ track per line for readable diffs, with no lyrics.
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
 | `test_align.py`       | Text normalization, `align`, Viterbi ties and skips, emission cache. |
-| `test_alignments.py`  | Scoring and the save/load round trip.                                |
+| `test_alignments.py`  | Scoring, the results table and the save/load round trip.             |
+| `test_cli.py`         | `score` against saved runs, without torch or audio.                  |
 | `test_player.py`      | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
@@ -354,10 +367,6 @@ Roughly in order of value for the effort.
 
 ### Evaluation
 
-- **Add a `score` (or `report`) command.** Scores are printed only at align
-  time and the README results table is maintained by hand. A command that
-  scores every file in `alignments/` and prints the Markdown table would keep
-  the README honest and make it easy to rescore with new metrics.
 - **Score line ends and per-track breakdowns.** Only start errors are scored.
   End error and a per-track table, sorted by worst miss, would show where the
   remaining 1 to 5 second misses come from.

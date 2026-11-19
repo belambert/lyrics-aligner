@@ -64,6 +64,34 @@ def run_name(
     return "-".join(parts)
 
 
+def table(scores: Mapping[str, Score]) -> str:
+    """Format runs' scores as a Markdown table, best first, as in the README."""
+    # best within the tightest threshold first, then each looser one, then lower
+    # mean error; the name makes ties deterministic
+    ranked = sorted(
+        scores.items(),
+        key=lambda kv: (*(-v for v in kv[1].within.values()), kv[1].mean, kv[0]),
+    )
+    within = [f"{t:g}s" for t in WITHIN]
+    head = ["Run", f"Within {within[0]}", *within[1:], "Median \\|d\\|", "Mean \\|d\\|"]
+    rows = [
+        [
+            f"`{name}`",
+            *(f"{v:.1%}" for v in s.within.values()),
+            f"{s.median:.2f}s",
+            f"{s.mean:.2f}s",
+        ]
+        for name, s in ranked
+    ]
+    widths = [max(len(r[i]) for r in [head, *rows]) for i in range(len(head))]
+
+    def line(cells: list[str]) -> str:
+        return "| " + " | ".join(c.ljust(w) for c, w in zip(cells, widths)) + " |"
+
+    rule = "|" + "|".join("-" * (w + 2) for w in widths) + "|"
+    return "\n".join([line(head), rule, *map(line, rows)])
+
+
 def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
     """Write an alignment run to `dir/<name>.json`; it holds timings only, no lyrics."""
     path = dir / f"{name}.json"
