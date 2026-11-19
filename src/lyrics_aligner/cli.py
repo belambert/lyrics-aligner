@@ -14,6 +14,8 @@ from lyrics_aligner.dataset import AUDIO, Dataset, Track
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
+    import torch
+
     from lyrics_aligner.models import Ctc
 
 app = typer.Typer(no_args_is_help=True)
@@ -104,15 +106,29 @@ def align_tracks(
     ds: Dataset, model: "Ctc", tracks: list[Track], audio: str, cache: bool
 ) -> dict[str, list[alignments.Span | None]]:
     """Time each track's lines against its `audio`, printing progress."""
-    timings = {}
+    emissions = all_emissions(ds, model, tracks, audio, cache)
+
+    start = time.monotonic()
+    timings = {
+        t.id: model.align(emissions[t.id], [line.text for line in t.lines])
+        for t in tracks
+    }
+    typer.echo(f"Aligned {len(tracks)} tracks ({time.monotonic() - start:.0f}s)")
+    return timings
+
+
+def all_emissions(
+    ds: Dataset, model: "Ctc", tracks: list[Track], audio: str, cache: bool
+) -> dict[str, "torch.Tensor"]:
+    """Return each track's emissions, computing and caching any that aren't cached."""
+    emissions = {}
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
         path = ds.audio_path(track.id, audio)
-        emissions = ds.emissions_path(model.name, audio, track.id) if cache else None
-        lines = [line.text for line in track.lines]
-        timings[track.id] = model(path, lines, emissions)
+        saved = ds.emissions_path(model.name, audio, track.id) if cache else None
+        emissions[track.id] = model.cached_emissions(path, saved)
 
         elapsed = time.monotonic() - start
         artists = ", ".join(track.artists)
         typer.echo(f"[{i}/{len(tracks)}] {artists} - {track.title} ({elapsed:.0f}s)")
-    return timings
+    return emissions

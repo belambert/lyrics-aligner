@@ -169,7 +169,7 @@ classDiagram
         device: str
         config: AlignConfig
         model: nn.Module
-        __call__(path, lines, cache) list~Span | None~
+        align(emissions, lines) list~Span | None~
         cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
@@ -209,7 +209,7 @@ Key aliases:
 `Ctc` is a template-method base class. Subclasses supply `labels` (and `sep`,
 if they have one) plus three hooks (`load`, `logits`, `words`), and the base
 class handles windowed inference, the emission cache (`cached_emissions`) and
-the call into `viterbi.align`. Labels are `cached_property`s, so a subclass
+the call into `viterbi.align` (`align`). Labels are `cached_property`s, so a subclass
 downloads its vocabulary only when it first splits a line. `MODELS` maps each
 subclass's `name` to the class; the CLI keeps a parallel hard-coded list so it
 can build its enum without importing torch, and a test checks the two agree.
@@ -237,7 +237,7 @@ sequenceDiagram
     loop each track (first N with --limit)
         C->>D: audio_path(id, audio)
         D-->>C: .flac (extracted on first use)
-        C->>M: model(path, line texts, cache path)
+        C->>M: cached_emissions(path, cache path)
         alt emissions cached
             M->>M: torch.load(cache)
         else
@@ -245,6 +245,10 @@ sequenceDiagram
             M->>M: emissions(): 30s windows + 2s context, log_softmax
             M->>M: save half precision, atomically
         end
+        M-->>C: half-precision emissions
+    end
+    loop each track
+        C->>M: align(emissions, line texts)
         M->>M: words() per line
         M->>A: align(emissions, words, sep, config)
         A-->>M: list[FrameSpan | None]
@@ -257,14 +261,16 @@ sequenceDiagram
     C-->>U: print Score
 ```
 
-The model is a `cached_property`, so when every track's emissions are cached it
-is never loaded and a sweep over `--star-cost` takes seconds.
+The run has two phases: every track's emissions first, then every track's search.
+Emissions are held in half precision between them, about 1GB for the dataset with
+`w2v_bert`. The model is a `cached_property`, so when every track's emissions are
+cached it is never loaded and a sweep over `--star-cost` takes seconds.
 
 ### Inside `viterbi.align`
 
 `align` turns the lines into one flat token sequence (`token_sequence`), runs
 Viterbi, then maps frames back to lines (`line_spans`). Spans stay in frames,
-so `viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds.
+so `viterbi` knows nothing about audio; `Ctc.align` turns them into seconds.
 With `sep` (w2v_bert and Sylla) and `--star words`, two lines
 `["hi"]` and `["yo", "yo"]` become:
 
@@ -421,8 +427,8 @@ Cached runs already take seconds, so model inference dominates a fresh run.
   the model one at a time. Padding a song's windows into one or a few batches
   would use the GPU much better, especially for the 600M-parameter w2v-BERT
   models.
-- **Overlap model and search.** Emissions for track *i+1* could be computed
-  on the GPU while Viterbi runs for track *i* on the CPU, using a single worker
+- **Overlap model and search.** The search phase could start on tracks whose
+  emissions are ready while the GPU computes the rest, using a single worker
   thread. This matters more if the search grows, for example with word-level
   stars on long songs, since `viterbi` steps through frames in a Python loop.
 
