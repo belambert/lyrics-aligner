@@ -16,15 +16,15 @@ does three things:
 3. **Inspect** tracks in a local web player that highlights lyrics in time,
    against either the reference or any saved alignment run.
 
-The whole package is about 850 lines of Python plus a 250-line HTML page:
+The whole package is about 900 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 142   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
 | `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 90    | Naming, saving, loading and scoring alignment runs.          |
+| `alignments.py` | 123   | Naming, saving, loading and scoring alignment runs.          |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
 
@@ -46,7 +46,7 @@ flowchart LR
         dataset["dataset.py<br/>Dataset, Track, Line"]
         models["models.py<br/>Ctc models"]
         viterbi["viterbi.py<br/>align, viterbi"]
-        runs["alignments.py<br/>run_name, save, load_all, score"]
+        runs["alignments.py<br/>run_name, save, load_all,<br/>score, by_track"]
         inspect["inspect.py<br/>HTTP server"]
         html["inspect.html<br/>browser UI"]
     end
@@ -117,6 +117,10 @@ classDiagram
         within: dict~float, float~
         median: float
         mean: float
+        worst: float
+        end_within: dict~float, float~
+        end_median: float
+        end_mean: float
     }
     class Handler {
         <<BaseHTTPRequestHandler>>
@@ -235,6 +239,8 @@ sequenceDiagram
     end
     C->>R: score(tracks, timings)
     C-->>U: print Score
+    C->>R: by_track(tracks, timings)
+    C-->>U: print the worst tracks (--worst N)
 ```
 
 The model is a `cached_property`, so when every track's emissions are cached it
@@ -339,7 +345,7 @@ track per line for readable diffs, with no lyrics.
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
 | `test_models.py`      | Text normalization, the aligner list, emission cache.                |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
-| `test_alignments.py`  | Scoring and the save/load round trip.                                |
+| `test_alignments.py`  | Scoring, per-track scores, the worst-tracks listing, save/load.      |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
@@ -384,9 +390,6 @@ Roughly in order of value for the effort.
   time and the README results table is maintained by hand. A command that
   scores every file in `alignments/` and prints the Markdown table would keep
   the README honest and make it easy to rescore with new metrics.
-- **Score line ends and per-track breakdowns.** Only start errors are scored.
-  End error and a per-track table, sorted by worst miss, would show where the
-  remaining 1 to 5 second misses come from.
 - **Keep word timings.** `align` already knows every letter's frames, so it can
   return word spans at almost no cost. That enables word-level evaluation later
   and word highlighting in the inspect page.

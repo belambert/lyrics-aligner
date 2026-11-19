@@ -99,6 +99,14 @@ or late.
 - **Predicted:** the share of lines that were timed at all.
 - **Median and mean |*d*|:** over timed lines.
 
+The second line of the score gives the same for line ends: how far each predicted
+end is from the reference end. The results table below is of starts only.
+
+After the score, `align` lists the five tracks with the largest start error (its
+maximum |*d*|), worst first, with their median and mean start |*d*| and median end
+|*d*|, to show where the big misses are. Tracks with no lines timed come first.
+`--worst N` lists `N` instead, and `--worst 0` none.
+
 ### Results
 
 | Run                             | Within 0.2s | 0.5s  | 1s    | 5s    | Median \|d\| | Mean \|d\| |

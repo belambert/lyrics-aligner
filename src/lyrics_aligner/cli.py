@@ -63,6 +63,9 @@ DeviceOpt = Annotated[str | None, typer.Option(help="cpu, mps or cuda.")]
 CacheOpt = Annotated[
     bool, typer.Option(help="Reuse the model's per-frame probabilities.")
 ]
+WorstOpt = Annotated[
+    int, typer.Option(help="List this many tracks with the largest start errors.")
+]
 
 
 @app.command()
@@ -75,6 +78,7 @@ def align(
     save: SaveOpt = True,
     device: DeviceOpt = None,
     cache: CacheOpt = True,
+    worst: WorstOpt = 5,
 ) -> None:
     """Time every track's lyric lines, then save and score them."""
     if star_words and star is None:
@@ -103,6 +107,21 @@ def align(
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
+    echo_worst(ds.tracks, timings, worst)
+
+
+def echo_worst(tracks: dict[str, Track], timings: alignments.Timings, n: int) -> None:
+    """Print the `n` tracks with the largest start errors, worst first."""
+    if n <= 0:
+        return
+    typer.echo("Worst tracks, by start |d|:")
+    typer.echo("     max  median    mean  end median  track")
+    for id, s in alignments.by_track(tracks, timings)[:n]:
+        t = tracks[id]
+        typer.echo(
+            f"  {s.worst:5.2f}s  {s.median:5.2f}s  {s.mean:5.2f}s  {s.end_median:9.2f}s"
+            f"  {', '.join(t.artists)} - {t.title}"
+        )
 
 
 def align_tracks(
