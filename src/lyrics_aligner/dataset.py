@@ -48,7 +48,8 @@ def download(repo: str) -> Path:
 class Dataset:
     """The benchmark's tracks, with each source's audio extracted to `cache/<source>/`.
 
-    A source's dataset is only downloaded once its audio is first needed.
+    A source's dataset is only downloaded once its audio is first needed. The cache
+    also holds each aligner's emissions; this class decides where everything goes.
     """
 
     def __init__(
@@ -90,6 +91,10 @@ class Dataset:
         with atomic_write(path) as tmp:
             tmp.write_bytes(audio)
         return path
+
+    def emissions_path(self, aligner: str, source: str, id: str) -> Path:
+        """Return where an aligner's emissions for a track's `source` audio are cached."""
+        return self.cache / "emissions" / aligner / source / f"{id}.pt"
 
     def _shards_of(self, source: str) -> dict[str, Path]:
         """Map each track to the parquet file holding its audio from `source`."""

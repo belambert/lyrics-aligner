@@ -17,6 +17,12 @@ def test_audio_path(ds: Dataset) -> None:
     assert ds.audio_path("a1", "vocals") == ds.cache / "vocals/a1.flac"
 
 
+def test_emissions_path(ds: Dataset) -> None:
+    path = ds.emissions_path("sylla", "vocals", "a1")
+    assert path == ds.cache / "emissions/sylla/vocals/a1.pt"
+    assert not path.exists()  # only a location; the aligner writes it
+
+
 def test_downloads_sources_lazily(ds: Dataset) -> None:
     repos: list[str] = []
     download = ds._download

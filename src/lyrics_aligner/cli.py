@@ -113,9 +113,9 @@ def align_tracks(
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
         audio = ds.audio_path(track.id, source)
-        emissions = ds.cache / "emissions" / model.name / source / f"{track.id}.pt"
+        emissions = ds.emissions_path(model.name, source, track.id) if cache else None
         lines = [line.text for line in track.lines]
-        timings[track.id] = model(audio, lines, emissions if cache else None)
+        timings[track.id] = model(audio, lines, emissions)
 
         elapsed = time.monotonic() - start
         artists = ", ".join(track.artists)
