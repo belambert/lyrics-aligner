@@ -11,5 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uvx black --check src tests
-      - run: uvx isort --check-only src tests
+      # --only-dev installs the dev group's black and isort without the project
+      # or torch.
+      - run: uv run --only-dev black --check src tests
+      - run: uv run --only-dev isort --check-only src tests
