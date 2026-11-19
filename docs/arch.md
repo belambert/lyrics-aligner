@@ -22,7 +22,7 @@ The whole package is about 750 lines of Python plus a 250-line HTML page:
 |-----------------|-------|--------------------------------------------------------------|
 | `cli.py`        | 106   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
-| `align.py`      | 311   | CTC models, emission caching, token graph, Viterbi search.   |
+| `align.py`      | 364   | CTC models, emission caching, token graph, Viterbi search.   |
 | `alignments.py` | 77    | Saving, loading and scoring alignment runs.                  |
 | `player.py`     | 134   | Stdlib HTTP server for the player API and audio streaming.   |
 | `player.html`   | 252   | Single-page player UI in vanilla JS.                         |
@@ -114,6 +114,7 @@ classDiagram
         star_words: bool
         model: nn.Module
         __call__(path, lines, cache) list~Span | None~
+        cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
         logits(wav) Tensor*
@@ -163,9 +164,11 @@ Key aliases:
 | `Timings` | `Mapping[str, list[Span\|None]]` | Track id to each line's span, or None if untimed. |
 | `Words`   | `list[list[int]]`                | A line's words, each as model token ids.          |
 
-`Ctc` is a template-method base class. Subclasses supply three hooks (`load`,
-`logits`, `words`) and the base class handles windowed inference, the emission
-cache and the call into `align`. `ALIGNERS` maps each subclass's `name` to the
+`Ctc` is a template-method base class. Subclasses supply `labels` (and `sep`,
+if they have one) plus three hooks (`load`, `logits`, `words`), and the base
+class handles windowed inference, the emission cache (`cached_emissions`) and
+the call into `align`. Labels are `cached_property`s, so a subclass downloads
+its vocabulary only when it first splits a line. `ALIGNERS` maps each subclass's `name` to the
 class; the CLI keeps a parallel hard-coded list so it can build its enum
 without importing torch, and a test checks the two agree.
 
@@ -216,14 +219,14 @@ is never loaded and a sweep over `--star` takes seconds.
 
 ### Inside `align`
 
-`align` turns each line into a flat token sequence, runs Viterbi, then maps
-frames back to lines. With `sep` (w2v_bert and Sylla) and `--star 1
+`align` turns the lines into one flat token sequence (`token_sequence`), runs
+Viterbi, then maps frames back to lines (`line_spans`). With `sep` (w2v_bert and Sylla) and `--star 1
 --star-words`, two lines `["hi"]` and `["yo", "yo"]` become:
 
 ```text
  |  *  h i  |  *  y o  |  *  y o  |  *
  ── ─  ─ ─  ── ─  ─ ─  ── ─  ─ ─  ── ─
- -1 -1 0 0  -1 -1 1 1  -1 -1 1 1  -1 -1   <- owner (line index, or -1)
+ -1 -1 0 0  -1 -1 1 1  -1 -1 1 1  -1 -1   <- owner (line index, or NO_LINE)
 ```
 
 `*` is the garbage column appended to the emissions with a constant
@@ -380,10 +383,9 @@ Cached runs already take seconds, so model inference dominates a fresh run.
 
 ### Structure
 
-- **Separate the emission cache from `Ctc.__call__`.** Caching, model
-  inference and alignment are fused in one method. A small `EmissionCache`
-  (path, load, atomic save) shared with `Dataset.audio_path`, which uses the
-  same write-then-rename pattern, would make each piece testable on its own.
+- **Share the atomic write.** `Ctc.cached_emissions` and `Dataset.audio_path`
+  both write a temporary file and rename it. A small helper used by both would
+  keep that in one place.
 - **Register aligners without importing torch.** The CLI's hard-coded aligner
   list duplicates `ALIGNERS`. Moving names and class paths into a light
   `aligners.py` registry, with classes imported on demand, removes the
@@ -392,7 +394,7 @@ Cached runs already take seconds, so model inference dominates a fresh run.
   through the constructor, `align`, the run name and the run metadata
   separately. A frozen `AlignConfig` dataclass with a `name` property would
   give one place to add options such as word timings or a per-model star cost.
-- **Split `align.py`.** At 311 lines it mixes models, text normalization and
+- **Split `align.py`.** At 364 lines it mixes models, text normalization and
   the search. `models.py` and `viterbi.py` would match how the code changes,
   since new models and search changes rarely touch each other.
 
