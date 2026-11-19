@@ -8,7 +8,16 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # pyproject.toml maps Linux to the CUDA wheel index. Point that named index
+      # at the CPU wheels instead, so the runner doesn't download CUDA torch.
+      # Listing PyPI first keeps it the source for everything else, since an
+      # index given on the command line isn't explicit.
+      UV_INDEX: pypi=https://pypi.org/simple pytorch-cuda=https://download.pytorch.org/whl/cpu
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run python -c "import torch; print(torch.__version__)"
+      - run: uv run mypy src tests
       - run: uv run pytest
