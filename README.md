@@ -63,10 +63,10 @@ Lines with no letters, like `...`, are left untimed.
 `w2v_bert` and `sylla` also align the model's word separator `|` between words and
 at both ends, which the model was trained to use for vocals that aren't lyrics.
 
-`--star C` adds an optional garbage token between lines and at both ends, which can
-match any frame at a cost of `C` (in negative log-probability), so backing vocals
-like "do-do-do" don't have to be pinned to lyric letters. With `--star-words` it
-goes between every word instead. It works with any model.
+`--star lines` adds an optional garbage token between lines and at both ends, which
+can match any frame at a cost of `--star-cost C` (in negative log-probability,
+default 1), so backing vocals like "do-do-do" don't have to be pinned to lyric
+letters. `--star words` puts it between every word instead. It works with any model.
 
 `--limit N` aligns only the first `N` tracks, for quick checks. It needs
 `--no-save`, which scores the run without writing it, so a partial run can't replace
@@ -75,7 +75,7 @@ and the others about 5.
 
 Each track's per-frame log-probabilities are cached in half precision under
 `.cache/lrc-bench/emissions/<model>/<audio>/`, about 18MB a track for `w2v_bert`
-and `sylla`. Later runs with the same model and audio, like a sweep over `--star`,
+and `sylla`. Later runs with the same model and audio, like a sweep over `--star-cost`,
 reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignore
 the cache, or delete that folder after changing how emissions are computed.
 

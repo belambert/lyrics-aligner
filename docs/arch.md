@@ -20,11 +20,12 @@ The whole package is about 850 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 118   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 108   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 210   | CTC models, emission caching, text normalization, audio.     |
-| `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 91    | Naming, saving, loading and scoring alignment runs.          |
+| `models.py`     | 209   | CTC models, emission caching, text normalization, audio.     |
+| `viterbi.py`    | 177   | Token sequence, Viterbi search, frame spans; no audio.       |
+| `alignments.py` | 84    | Naming, saving, loading and scoring alignment runs.          |
+| `config.py`     | 28    | `AlignConfig` and the `Star` placement enum; no torch.       |
 | `files.py`      | 28    | Atomic file writes, so readers never see a partial file.     |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
@@ -44,6 +45,7 @@ flowchart TD
     runs["alignments.py<br/>run_name, save, load_all, score"]
     dataset["dataset.py<br/>Dataset, Track, Line"]
     files["files.py<br/>atomic_write"]
+    config["config.py<br/>AlignConfig, Star"]
 
     cli --> inspect
     cli -. "align only" .-> models
@@ -55,9 +57,10 @@ flowchart TD
     models --> runs
     runs --> dataset
     dataset & models & runs --> files
+    cli & viterbi & runs --> config
 ```
 
-Imports point one way, with no cycles. `viterbi` depends only on torch, and
+Imports point one way, with no cycles. `viterbi` depends only on torch and `config`, and
 `models` uses `alignments` only for the `Span` type. `dataset`, `models` and
 `alignments` write their files through `files.atomic_write`, which writes a
 hidden temporary file of its own and renames it, so concurrent readers (other
@@ -164,8 +167,7 @@ classDiagram
         labels: dict~str, int~
         sep: int | None
         device: str
-        star: float | None
-        star_words: bool
+        config: AlignConfig
         model: nn.Module
         __call__(path, lines, cache) list~Span | None~
         cached_emissions(path, cache) Tensor
@@ -216,7 +218,7 @@ can build its enum without importing torch, and a test checks the two agree.
 
 ### Aligning Against Audio
 
-`lyrics-aligner align --model sylla --audio htdemucs --star 1 --star-words`
+`lyrics-aligner align --model sylla --audio htdemucs --star words`
 
 ```mermaid
 sequenceDiagram
@@ -228,10 +230,10 @@ sequenceDiagram
     participant A as viterbi
     participant R as alignments
 
-    U->>C: align --model --audio [--star] [--limit --no-save]
+    U->>C: align --model --audio [--star --star-cost] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
-    C->>M: MODELS[name](device, star, star_words)
+    C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     loop each track (first N with --limit)
         C->>D: audio_path(id, audio)
         D-->>C: .flac (extracted on first use)
@@ -244,7 +246,7 @@ sequenceDiagram
             M->>M: save half precision, atomically
         end
         M->>M: words() per line
-        M->>A: align(emissions, words, sep, star, star_words)
+        M->>A: align(emissions, words, sep, config)
         A-->>M: list[FrameSpan | None]
         M-->>C: list[Span | None] (frames to seconds)
     end
@@ -256,14 +258,14 @@ sequenceDiagram
 ```
 
 The model is a `cached_property`, so when every track's emissions are cached it
-is never loaded and a sweep over `--star` takes seconds.
+is never loaded and a sweep over `--star-cost` takes seconds.
 
 ### Inside `viterbi.align`
 
 `align` turns the lines into one flat token sequence (`token_sequence`), runs
 Viterbi, then maps frames back to lines (`line_spans`). Spans stay in frames,
 so `viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds.
-With `sep` (w2v_bert and Sylla) and `--star 1 --star-words`, two lines
+With `sep` (w2v_bert and Sylla) and `--star words`, two lines
 `["hi"]` and `["yo", "yo"]` become:
 
 ```text
@@ -273,7 +275,7 @@ With `sep` (w2v_bert and Sylla) and `--star 1 --star-words`, two lines
 ```
 
 `*` is the garbage column appended to the emissions with a constant
-log-probability of `-star`. It is marked optional, so Viterbi may skip it. A
+log-probability of `-star_cost`. It is marked optional, so Viterbi may skip it. A
 line's span runs from the first frame on one of its letters to the end of the
 last.
 
@@ -358,7 +360,7 @@ track per line for readable diffs, with no lyrics.
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-audio download.         |
 | `test_models.py`      | Text normalization, the model list, emission cache.                  |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
-| `test_alignments.py`  | Scoring and the save/load round trip.                                |
+| `test_alignments.py`  | Scoring, run names and the save/load round trip.                     |
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
@@ -430,10 +432,6 @@ Cached runs already take seconds, so model inference dominates a fresh run.
   list duplicates `MODELS`. Moving names and class paths into a light
   `registry.py`, with classes imported on demand, removes the
   duplication and the guarding test.
-- **Make alignment settings a value.** `star` and `star_words` are threaded
-  through the constructor, `align`, the run name and the run metadata
-  separately. A frozen `AlignConfig` dataclass with a `name` property would
-  give one place to add options such as word timings or a per-model star cost.
 
 ### Tooling
 

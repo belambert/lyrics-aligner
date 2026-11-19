@@ -2,12 +2,14 @@
 
 import time
 import webbrowser
+from dataclasses import asdict
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from lyrics_aligner import alignments
+from lyrics_aligner.config import AlignConfig, Star
 from lyrics_aligner.dataset import AUDIO, Dataset, Track
 from lyrics_aligner.inspect import make_server
 
@@ -29,11 +31,10 @@ def main() -> None:
 ModelOpt = Annotated[Model, typer.Option(help="Model to align with.")]
 AudioOpt = Annotated[Audio, typer.Option(help="Audio to align against.")]
 StarOpt = Annotated[
-    float | None,
-    typer.Option(help="Add a garbage token between lines with this cost per frame."),
+    Star, typer.Option(help="Add an optional garbage token between lines or words.")
 ]
-StarWordsOpt = Annotated[
-    bool, typer.Option(help="Put the garbage token between words instead.")
+StarCostOpt = Annotated[
+    float, typer.Option(help="The garbage token's cost per frame.", min=0)
 ]
 LimitOpt = Annotated[int | None, typer.Option(help="Only align this many tracks.")]
 SaveOpt = Annotated[
@@ -49,16 +50,14 @@ CacheOpt = Annotated[
 def align(
     model: ModelOpt = Model["mms_fa"],
     audio: AudioOpt = Audio["htdemucs"],
-    star: StarOpt = None,
-    star_words: StarWordsOpt = False,
+    star: StarOpt = Star.none,
+    star_cost: StarCostOpt = 1.0,
     limit: LimitOpt = None,
     save: SaveOpt = True,
     device: DeviceOpt = None,
     cache: CacheOpt = True,
 ) -> None:
     """Time every track's lyric lines, then save and score them."""
-    if star_words and star is None:
-        raise typer.BadParameter("needs --star", param_hint="--star-words")
     if limit is not None and save:
         # the partial run would replace the full one saved under the same name
         raise typer.BadParameter("needs --no-save", param_hint="--limit")
@@ -67,19 +66,15 @@ def align(
     from lyrics_aligner.models import MODELS, pick_device
 
     ds = Dataset()
-    ctc = MODELS[model.value](device or pick_device(), star, star_words)
+    config = AlignConfig(star, star_cost)
+    ctc = MODELS[model.value](device or pick_device(), config)
     tracks = list(ds.tracks.values())[:limit]
     timings = align_tracks(ds, ctc, tracks, audio.value, cache)
 
-    name = alignments.run_name(ctc.name, audio.value, star, star_words)
+    name = alignments.run_name(ctc.name, audio.value, config)
     if save:
         path = alignments.save(
-            name,
-            timings,
-            model=ctc.name,
-            audio=audio.value,
-            star=star,
-            star_words=star_words,
+            name, timings, model=ctc.name, audio=audio.value, **asdict(config)
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
