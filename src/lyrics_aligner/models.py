@@ -1,10 +1,8 @@
-"""Time lyric lines by CTC forced alignment of their letters to a model's emissions.
+"""CTC letter models: audio in, emissions out, and lines timed in seconds.
 
-A model turns audio into emissions: per-frame log-probabilities over its alphabet,
-with token 0 the CTC blank. Each line's words become token ids, the tokens of all
-lines are joined into one sequence, and a Viterbi search finds the best path of
-that sequence through the frames. A line runs from its first letter's first frame
-to its last letter's last frame.
+Each model turns audio into emissions, per-frame log-probabilities over its
+alphabet, and splits a line into words of token ids. `viterbi.align` then finds
+where each line is in the emissions.
 """
 
 import json
@@ -20,6 +18,7 @@ import torch
 import torchaudio.functional as AF
 
 from lyrics_aligner.alignments import Span
+from lyrics_aligner.viterbi import FrameSpan, Words, align
 
 SR = 16_000  # sample rate the models take
 FRAME = 320  # samples per emission frame (20ms)
@@ -30,13 +29,6 @@ WINDOW, CONTEXT = 30 * SR, 2 * SR
 SPELLINGS = str.maketrans(
     {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d", "’": "'"}
 )
-BLANK = 0  # every model's CTC blank
-NO_LINE = -1  # owner of a token that belongs to no line, like a separator
-
-Words = list[list[int]]  # a line's words, each as token ids
-
-
-# Models
 
 
 class Ctc:
@@ -65,7 +57,8 @@ class Ctc:
         """
         emissions = self.cached_emissions(path, cache)
         words = [self.words(line) for line in lines]
-        return align(emissions, words, self.sep, self.star, self.star_words)
+        spans = align(emissions, words, self.sep, self.star, self.star_words)
+        return [None if span is None else seconds(span) for span in spans]
 
     def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:
         """Return the audio's emissions, from `cache` if it exists, else computed."""
@@ -190,158 +183,13 @@ class Sylla(W2vBert):
 ALIGNERS: dict[str, type[Ctc]] = {a.name: a for a in (MmsFa, W2vBert, Sylla)}
 
 
-# Alignment
-
-
-def align(
-    emissions: torch.Tensor,
-    lines: list[Words],
-    sep: int | None = None,
-    star: float | None = None,
-    star_words: bool = False,
-) -> list[Span | None]:
-    """Time each line by forced alignment of its tokens to the emissions.
-
-    `sep` goes between words and at both ends. With `star`, an optional garbage token
-    whose log-prob is -`star` on every frame goes between lines (or with
-    `star_words`, between words) and at both ends, so singing that isn't in the
-    lyrics has somewhere to go.
-    """
-    garbage = None
-    if star is not None:
-        garbage = emissions.shape[1]  # a new last column
-        column = torch.full((len(emissions), 1), -star)
-        emissions = torch.cat([emissions, column], 1)
-
-    tokens, owners = token_sequence(lines, sep, garbage, star_words)
-    if not tokens:
-        return [None] * len(lines)
-    optional = [t == garbage for t in tokens]
-    frames = viterbi(emissions, tokens, optional)
-    return line_spans(frames, owners, len(lines))
-
-
-def token_sequence(
-    lines: list[Words], sep: int | None, garbage: int | None, star_words: bool
-) -> tuple[list[int], list[int]]:
-    """Join the lines' tokens into one sequence for the search.
-
-    Returns the tokens and, for each one, the index of the line it belongs to, or
-    `NO_LINE` for separators and garbage. With `sep` and garbage between words,
-    `[["hi"], ["yo", "yo"]]` becomes `| * h i | * y o | * y o | *`. With no letters
-    at all, both lists are empty.
-    """
-    tokens: list[int] = []
-    owners: list[int] = []
-
-    def add(token: int, owner: int = NO_LINE) -> None:
-        tokens.append(token)
-        owners.append(owner)
-
-    for i, words in enumerate(lines):
-        if not words:
-            continue
-        if garbage is not None and not star_words:
-            add(garbage)
-        for word in words:
-            if sep is not None:
-                add(sep)
-            if garbage is not None and star_words:
-                add(garbage)
-            for token in word:
-                add(token, i)
-    if not tokens:
-        return [], []
-
-    if sep is not None:
-        add(sep)
-    if garbage is not None:
-        add(garbage)
-    return tokens, owners
-
-
-def line_spans(frames: torch.Tensor, owners: list[int], n: int) -> list[Span | None]:
-    """Return each line's span, from its first letter's frame to its last's end."""
-    spans: list[Span | None] = [None] * n
-    for frame, k in enumerate(frames.tolist()):
-        if k < 0 or (line := owners[k]) == NO_LINE:
-            continue
-        span = spans[line]
-        start = span[0] if span else frame * FRAME / SR
-        spans[line] = (start, (frame + 1) * FRAME / SR)
-    return spans
-
-
-def viterbi(
-    emissions: torch.Tensor, tokens: list[int], optional: list[bool]
-) -> torch.Tensor:
-    """Return the token index each frame is aligned to on the best CTC path, or -1.
-
-    Tokens marked optional may take no frames; no two may be adjacent. Unlike
-    torchaudio's `forced_align`, this finds the best path even when scores tie, as a
-    constant garbage column makes them do.
-    """
-    # states alternate blank, token, blank, ..., token, blank; token k is state 2k+1
-    n, size = len(tokens), 2 * len(tokens) + 1
-    labels = torch.full((size,), BLANK)
-    labels[1::2] = torch.tensor(tokens)
-    allowed = moves(tokens, optional)
-
-    e = emissions.double()  # long songs' sums need double to compare exactly
-    score = torch.full((size,), -torch.inf, dtype=e.dtype)
-    # start on the first blank or token, or past an optional first token
-    starts = [0, 1] + ([2, 3] if optional[0] and n > 1 else [])
-    score[starts] = e[0, labels[starts]]
-
-    def arriving(step: int) -> torch.Tensor:
-        """Each state's score if entered from `step` states back, -inf if not allowed."""
-        before = torch.cat([score.new_full((step,), -torch.inf), score])[:size]
-        return torch.where(allowed[step], before, -torch.inf)
-
-    steps = torch.zeros((len(e), size), dtype=torch.int8)  # how far each state came
-    for t in range(1, len(e)):
-        best, steps[t] = torch.stack([arriving(m) for m in range(len(allowed))]).max(0)
-        score = best + e[t, labels]
-
-    # end on the last blank or token, or before an optional last token
-    ends = [size - 1, size - 2] + (
-        [size - 3, size - 4] if optional[-1] and n > 1 else []
-    )
-    state = max(ends, key=lambda i: score[i].item())
-    states = torch.empty(len(e), dtype=torch.long)
-    for t in range(len(e) - 1, -1, -1):
-        states[t] = state
-        state -= int(steps[t, state])
-    return torch.where(states % 2 == 1, states // 2, -1)
-
-
-def moves(tokens: list[int], optional: list[bool]) -> list[torch.Tensor]:
-    """Return, for each step size 0-4, which states may be entered by that step.
-
-    Every state can stay put (0) or advance one (1). Bigger steps skip a blank
-    between different tokens (2), or skip an optional token with its blanks (2-4).
-    """
-    size = 2 * len(tokens) + 1
-    allowed = [torch.ones(size, dtype=torch.bool) for _ in range(2)] + [
-        torch.zeros(size, dtype=torch.bool) for _ in range(3)
-    ]
-    for k, (token, opt) in enumerate(zip(tokens, optional)):
-        s = 2 * k + 1
-        # from the previous token, over the blank between different tokens
-        if k and token != tokens[k - 1]:
-            allowed[2][s] = True
-        if opt:
-            allowed[2][s + 1] = True  # blank to blank, skipping this token
-            if k:
-                allowed[3][s + 1] = True  # previous token to the blank after this one
-            if k + 1 < len(tokens):
-                allowed[3][s + 2] = True  # blank before this one to the next token
-                if k and tokens[k + 1] != tokens[k - 1]:
-                    allowed[4][s + 2] = True  # previous token straight to the next one
-    return allowed
-
-
 # Text and audio
+
+
+def seconds(span: FrameSpan) -> Span:
+    """Convert a span of emission frames to seconds."""
+    start, end = span
+    return start * FRAME / SR, end * FRAME / SR
 
 
 def ascii_words(text: str) -> list[str]:

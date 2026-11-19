@@ -22,7 +22,8 @@ The whole package is about 750 lines of Python plus a 250-line HTML page:
 |-----------------|-------|--------------------------------------------------------------|
 | `cli.py`        | 106   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
-| `align.py`      | 364   | CTC models, emission caching, token graph, Viterbi search.   |
+| `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
+| `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | 77    | Saving, loading and scoring alignment runs.                  |
 | `player.py`     | 134   | Stdlib HTTP server for the player API and audio streaming.   |
 | `player.html`   | 252   | Single-page player UI in vanilla JS.                         |
@@ -43,7 +44,8 @@ flowchart LR
     subgraph pkg["lyrics_aligner"]
         cli["cli.py<br/>Typer app"]
         dataset["dataset.py<br/>Dataset, Track, Line"]
-        align["align.py<br/>Ctc models, align, viterbi"]
+        models["models.py<br/>Ctc models"]
+        viterbi["viterbi.py<br/>align, viterbi"]
         runs["alignments.py<br/>save, load_all, score"]
         player["player.py<br/>HTTP server"]
         html["player.html<br/>browser UI"]
@@ -56,7 +58,7 @@ flowchart LR
     end
 
     cli -- align --> dataset
-    cli -- align --> align
+    cli -- align --> models
     cli -- align --> runs
     cli -- inspect --> player
     player --> dataset
@@ -65,14 +67,15 @@ flowchart LR
 
     dataset -- snapshot_download --> dsO & dsH & dsF
     dataset -- extracts --> audio
-    align -- reads --> audio
-    align -- loads --> mMMS & mW2V & mSyl
-    align <-- reads/writes --> emis
+    models -- reads --> audio
+    models -- loads --> mMMS & mW2V & mSyl
+    models <-- reads/writes --> emis
+    models -- emissions, tokens --> viterbi
     runs <-- reads/writes --> json
 ```
 
 Dependencies between modules point one way: `cli` and `player` sit on top,
-`align` depends only on `alignments.Span`, and `alignments` depends only on
+`models` depends on `viterbi` and `alignments.Span`, `viterbi` only on torch, and `alignments` depends only on
 `dataset.Track`. Torch, torchaudio and transformers are imported lazily, so
 `inspect` and `--help` never pay for them.
 
@@ -185,7 +188,7 @@ sequenceDiagram
     participant C as cli.align
     participant D as Dataset
     participant M as Ctc subclass
-    participant A as align / viterbi
+    participant A as viterbi
     participant R as alignments
 
     U->>C: align --aligner --source [--star] [--limit --no-save]
@@ -205,7 +208,8 @@ sequenceDiagram
         end
         M->>M: words() per line
         M->>A: align(emis, words, sep, star, star_words)
-        A-->>C: list[Span | None]
+        A-->>M: list[FrameSpan | None]
+        M-->>C: list[Span | None] (frames to seconds)
     end
     opt unless --no-save
         C->>R: save(name, timings, **meta)
@@ -217,10 +221,11 @@ sequenceDiagram
 The model is a `cached_property`, so when every track's emissions are cached it
 is never loaded and a sweep over `--star` takes seconds.
 
-### Inside `align`
+### Inside `viterbi.align`
 
 `align` turns the lines into one flat token sequence (`token_sequence`), runs
-Viterbi, then maps frames back to lines (`line_spans`). With `sep` (w2v_bert and Sylla) and `--star 1
+Viterbi, then maps frames back to lines (`line_spans`). Spans stay in frames, so
+`viterbi` knows nothing about audio; `Ctc.__call__` turns them into seconds. With `sep` (w2v_bert and Sylla) and `--star 1
 --star-words`, two lines `["hi"]` and `["yo", "yo"]` become:
 
 ```text
@@ -235,8 +240,8 @@ line's span runs from the first frame on one of its letters to the end of the
 last.
 
 The CTC state graph interleaves blanks with tokens (token `k` is state
-`2k+1`). `moves` precomputes which states may be entered by a step of 0 to 4
-states:
+`2k+1`). `allowed_steps` precomputes which states may be entered by a step of
+0 to 4 states:
 
 ```mermaid
 flowchart LR
@@ -312,7 +317,8 @@ track per line for readable diffs, with no lyrics.
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
-| `test_align.py`       | Text normalization, `align`, Viterbi ties and skips, emission cache. |
+| `test_models.py`      | Text normalization, the aligner list, emission cache.                |
+| `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
 | `test_player.py`      | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
@@ -394,9 +400,6 @@ Cached runs already take seconds, so model inference dominates a fresh run.
   through the constructor, `align`, the run name and the run metadata
   separately. A frozen `AlignConfig` dataclass with a `name` property would
   give one place to add options such as word timings or a per-model star cost.
-- **Split `align.py`.** At 364 lines it mixes models, text normalization and
-  the search. `models.py` and `viterbi.py` would match how the code changes,
-  since new models and search changes rarely touch each other.
 
 ### Tooling
 
