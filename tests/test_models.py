@@ -54,7 +54,8 @@ def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr("lyrics_aligner.models.load", lambda path: torch.zeros(1))
     m, cache = Fake(), tmp_path / "e/t.pt"
 
-    first = m(Path("t.flac"), ["a"], cache)
+    first = m.cached_emissions(Path("t.flac"), cache)
     assert cache.exists()
-    assert m(Path("t.flac"), ["a"], cache) == first == [(10 * SEC, 11 * SEC)]
+    assert torch.equal(m.cached_emissions(Path("t.flac"), cache), first)
     assert m.runs == 1
+    assert m.align(first, ["a"]) == [(10 * SEC, 11 * SEC)]

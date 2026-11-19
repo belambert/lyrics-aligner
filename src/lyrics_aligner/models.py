@@ -1,8 +1,8 @@
 """CTC letter models: audio in, emissions out, and lines timed in seconds.
 
 Each model turns audio into emissions, per-frame log-probabilities over its
-alphabet, and splits a line into words of token ids. `viterbi.align` then finds
-where each line is in the emissions.
+alphabet, and splits a line into words of token ids. `Ctc.align` then finds
+where each line is in the emissions, with `viterbi.align`.
 """
 
 import json
@@ -17,10 +17,11 @@ import soundfile as sf
 import torch
 import torchaudio.functional as AF
 
+from lyrics_aligner import viterbi
 from lyrics_aligner.alignments import Span
 from lyrics_aligner.config import AlignConfig
 from lyrics_aligner.files import atomic_write
-from lyrics_aligner.viterbi import FrameSpan, Words, align
+from lyrics_aligner.viterbi import FrameSpan, Words
 
 SR = 16_000  # sample rate the models take
 FRAME = 320  # samples per emission frame (20ms)
@@ -48,29 +49,23 @@ class Ctc:
         self.device = device
         self.config = config
 
-    def __call__(
-        self, path: Path, lines: list[str], cache: Path | None = None
-    ) -> list[Span | None]:
-        """Return each line's start and end in seconds, or None for lines with no letters.
-
-        With `cache`, the emissions are read from that file, or saved there.
-        """
-        emissions = self.cached_emissions(path, cache)
+    def align(self, emissions: torch.Tensor, lines: list[str]) -> list[Span | None]:
+        """Return each line's start and end in seconds, or None for lines with no letters."""
         words = [self.words(line) for line in lines]
-        spans = align(emissions, words, self.sep, self.config)
+        spans = viterbi.align(emissions.float(), words, self.sep, self.config)
         return [None if span is None else seconds(span) for span in spans]
 
     def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:
-        """Return the audio's emissions, from `cache` if it exists, else computed."""
+        """Return the audio's emissions in half precision, from `cache` if it exists."""
         if cache and cache.exists():
-            return torch.load(cache).float()
+            return torch.load(cache)
 
         # half precision halves the cache, and rounding fresh ones too keeps runs alike
         emissions = self.emissions(load(path)).half()
         if cache:
             with atomic_write(cache) as tmp:
                 torch.save(emissions, tmp)
-        return emissions.float()
+        return emissions
 
     @cached_property
     def model(self) -> torch.nn.Module:
