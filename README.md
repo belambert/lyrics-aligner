@@ -39,10 +39,10 @@ for id, track in ds.tracks.items():
 
 ## Aligning
 
-Time every track's lyric lines against a source with one of the aligners, and score
+Time every track's lyric lines against a source with one of the models, and score
 the result:
 
-    uv run lyrics-aligner align --aligner mms_fa --source htdemucs
+    uv run lyrics-aligner align --model mms_fa --source htdemucs
 
 Each is a CTC letter model: a line's letters are force-aligned to the model's
 per-frame letter probabilities by Viterbi search, and the line runs from its first
@@ -50,7 +50,7 @@ letter to its last. The search is our own, not torchaudio's `forced_align`, whic
 can return a worse path than the best when scores tie, and can't skip tokens.
 Lines with no letters, like `...`, are left untimed.
 
-| Aligner    | Model                                             | Trained on                        | Letters                      |
+| Model      | Checkpoint                                        | Trained on                        | Letters                      |
 |------------|---------------------------------------------------|-----------------------------------|------------------------------|
 | `mms_fa`   | [MMS_FA][mms] (torchaudio)                        | Speech                            | a-z and `'`, accents removed |
 | `w2v_bert` | [w2v-bert-2.0-music-lyrics-ctc][w2v] (MIT)        | Full music mixes                  | Accented letters kept        |
@@ -66,7 +66,7 @@ at both ends, which the model was trained to use for vocals that aren't lyrics.
 `--star C` adds an optional garbage token between lines and at both ends, which can
 match any frame at a cost of `C` (in negative log-probability), so backing vocals
 like "do-do-do" don't have to be pinned to lyric letters. With `--star-words` it
-goes between every word instead. It works with any aligner.
+goes between every word instead. It works with any model.
 
 `--limit N` aligns only the first `N` tracks, for quick checks. It needs
 `--no-save`, which scores the run without writing it, so a partial run can't replace
@@ -74,12 +74,12 @@ the full one. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
 and the others about 5.
 
 Each track's per-frame log-probabilities are cached in half precision under
-`.cache/lrc-bench/emissions/<aligner>/<source>/`, about 18MB a track for `w2v_bert`
-and `sylla`. Later runs with the same aligner and source, like a sweep over `--star`,
+`.cache/lrc-bench/emissions/<model>/<source>/`, about 18MB a track for `w2v_bert`
+and `sylla`. Later runs with the same model and source, like a sweep over `--star`,
 reuse them, skip loading the model, and take seconds. Pass `--no-cache` to ignore
 the cache, or delete that folder after changing how emissions are computed.
 
-The timings are saved to `alignments/<aligner>[-star<C>[-words]]-<source>.json` (times only,
+The timings are saved to `alignments/<model>[-star<C>[-words]]-<source>.json` (times only,
 no lyrics), replacing any earlier run with the same name.
 
 ### On a Slurm GPU Machine
@@ -87,7 +87,7 @@ no lyrics), replacing any earlier run with the same name.
 `scripts/align.sbatch` runs one alignment through Slurm, passing its arguments on:
 
     mkdir -p logs
-    sbatch scripts/align.sbatch --aligner sylla --source original
+    sbatch scripts/align.sbatch --model sylla --source original
 
 ### Score
 

@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 app = typer.Typer(no_args_is_help=True)
 Source = StrEnum("Source", {s: s for s in SOURCES})  # type: ignore[misc]
-# keep in step with align.ALIGNERS, which is slow to import
-Aligner = StrEnum("Aligner", {a: a for a in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
+# keep in step with models.MODELS, which is slow to import
+Model = StrEnum("Model", {m: m for m in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
 
 
 @app.callback()
@@ -46,7 +46,7 @@ def inspect(
 
 
 # align's options, named so its signature reads as a list of settings
-AlignerOpt = Annotated[Aligner, typer.Option(help="Model to align with.")]
+ModelOpt = Annotated[Model, typer.Option(help="Model to align with.")]
 SourceOpt = Annotated[Source, typer.Option(help="Audio to align against.")]
 StarOpt = Annotated[
     float | None,
@@ -67,7 +67,7 @@ CacheOpt = Annotated[
 
 @app.command()
 def align(
-    aligner: AlignerOpt = Aligner["mms_fa"],
+    model: ModelOpt = Model["mms_fa"],
     source: SourceOpt = Source["htdemucs"],
     star: StarOpt = None,
     star_words: StarWordsOpt = False,
@@ -84,19 +84,19 @@ def align(
         raise typer.BadParameter("needs --no-save", param_hint="--limit")
 
     # torch is slow to import, so only commands that need it load it
-    from lyrics_aligner.models import ALIGNERS, pick_device
+    from lyrics_aligner.models import MODELS, pick_device
 
     ds = Dataset()
-    model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
+    ctc = MODELS[model.value](device or pick_device(), star, star_words)
     tracks = list(ds.tracks.values())[:limit]
-    timings = align_tracks(ds, model, tracks, source.value, cache)
+    timings = align_tracks(ds, ctc, tracks, source.value, cache)
 
-    name = alignments.run_name(model.name, source.value, star, star_words)
+    name = alignments.run_name(ctc.name, source.value, star, star_words)
     if save:
         path = alignments.save(
             name,
             timings,
-            aligner=model.name,
+            model=ctc.name,
             source=source.value,
             star=star,
             star_words=star_words,
