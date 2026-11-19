@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from lyrics_aligner.dataset import Track
+from lyrics_aligner.files import atomic_write
 
 DIR = Path("alignments")
 WITHIN = (0.2, 0.5, 1.0, 5.0)  # error thresholds in seconds
@@ -67,7 +68,6 @@ def run_name(
 def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
     """Write an alignment run to `dir/<name>.json`; it holds timings only, no lyrics."""
     path = dir / f"{name}.json"
-    dir.mkdir(parents=True, exist_ok=True)
     data = {**meta, "created": datetime.now().isoformat(timespec="seconds")}
 
     # one track per line keeps the file small and its diffs readable
@@ -75,7 +75,8 @@ def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
     rows = ",\n".join(
         f"  {json.dumps(id)}: {json.dumps(s)}" for id, s in timings.items()
     )
-    path.write_text(f'{head}, "tracks": {{\n{rows}\n}}}}\n')
+    with atomic_write(path) as tmp:  # the inspect server may be reading it
+        tmp.write_text(f'{head}, "tracks": {{\n{rows}\n}}}}\n')
     return path
 
 

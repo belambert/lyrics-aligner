@@ -9,6 +9,8 @@ import pyarrow.dataset as pads
 import pyarrow.parquet as pq
 from huggingface_hub import snapshot_download
 
+from lyrics_aligner.files import atomic_write
+
 ORIGINAL = "original"
 # every source is the same tracks and lines, with different audio
 SOURCES = {
@@ -85,12 +87,8 @@ class Dataset:
             columns=["audio"], filter=pads.field("spotify_track_id") == id
         )
         audio = rows.column("audio")[0].as_py()["bytes"]
-
-        # write then rename so concurrent readers never see a partial file
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_bytes(audio)
-        tmp.replace(path)
+        with atomic_write(path) as tmp:
+            tmp.write_bytes(audio)
         return path
 
     def _shards_of(self, source: str) -> dict[str, Path]:

@@ -21,10 +21,11 @@ The whole package is about 850 lines of Python plus a 250-line HTML page:
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
 | `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
-| `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
+| `dataset.py`    | 108   | Track metadata, lazy dataset download, audio extraction.     |
+| `models.py`     | 210   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
-| `alignments.py` | 90    | Naming, saving, loading and scoring alignment runs.          |
+| `alignments.py` | 91    | Naming, saving, loading and scoring alignment runs.          |
+| `files.py`      | 18    | Atomic file writes, so readers never see a partial file.     |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
 
@@ -48,6 +49,7 @@ flowchart LR
         viterbi["viterbi.py<br/>align, viterbi"]
         runs["alignments.py<br/>run_name, save, load_all, score"]
         inspect["inspect.py<br/>HTTP server"]
+        files["files.py<br/>atomic_write"]
         html["inspect.html<br/>browser UI"]
     end
 
@@ -72,11 +74,15 @@ flowchart LR
     models <-- reads/writes --> emis
     models -- emissions, tokens --> viterbi
     runs <-- reads/writes --> json
+    dataset & models & runs -.-> files
 ```
 
 Dependencies between modules point one way. `cli` and `inspect` sit on top;
 `models` depends on `viterbi` and `alignments.Span`; `viterbi` depends only on
-torch; and `alignments` depends only on `dataset.Track`. The CLI imports
+torch; and `alignments` depends only on `dataset.Track`. `dataset`, `models`
+and `alignments` write their files through `files.atomic_write`, which writes a
+hidden temporary file and renames it, so concurrent readers (other Slurm jobs,
+the inspect server) never see a partial one. The CLI imports
 `models`, and with it torch, torchaudio and transformers, only inside `align`, so
 `inspect` and `--help` never pay for them.
 
@@ -340,6 +346,7 @@ track per line for readable diffs, with no lyrics.
 | `test_models.py`      | Text normalization, the aligner list, emission cache.                |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
+| `test_files.py`       | Atomic writes, and keeping the old file when a write fails.          |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
@@ -406,9 +413,6 @@ Cached runs already take seconds, so model inference dominates a fresh run.
 
 ### Structure
 
-- **Share the atomic write.** `Ctc.cached_emissions` and `Dataset.audio_path`
-  both write a temporary file and rename it. A small helper used by both would
-  keep that in one place.
 - **Register aligners without importing torch.** The CLI's hard-coded aligner
   list duplicates `ALIGNERS`. Moving names and class paths into a light
   `aligners.py` registry, with classes imported on demand, removes the
