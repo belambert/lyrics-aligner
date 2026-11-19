@@ -1,5 +1,6 @@
 import torch
 
+from lyrics_aligner.config import AlignConfig, Star
 from lyrics_aligner.viterbi import align, allowed_steps, viterbi
 
 
@@ -23,7 +24,7 @@ def test_align_with_sep_and_star() -> None:
     # 3 is the separator; frames 0-9 are singing that's in no line
     emis = emissions({9: 3, 10: 1, 12: 3, 13: 2, 14: 3}, labels=4)
     emis[:9] = torch.tensor([-5.0, -5.0, -5.0, -5.0])
-    times = align(emis, [[[1], [2]]], sep=3, star=1.0)
+    times = align(emis, [[[1], [2]]], sep=3, config=AlignConfig(Star.lines))
     assert times[0] == (10, 14)
 
 
@@ -31,7 +32,7 @@ def test_align_with_star_between_words() -> None:
     # frames 13-19 are singing between the words that's in neither
     emis = emissions({10: 1, 20: 2}, labels=3)
     emis[13:20] = torch.tensor([-5.0, -5.0, -5.0])
-    times = align(emis, [[[1], [2]]], star=1.0, star_words=True)
+    times = align(emis, [[[1], [2]]], config=AlignConfig(Star.words))
     assert times[0] == (10, 21)
 
 

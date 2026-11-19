@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from lyrics_aligner.config import AlignConfig
 from lyrics_aligner.dataset import Track
 from lyrics_aligner.files import atomic_write
 
@@ -52,17 +53,9 @@ def score(tracks: Mapping[str, Track], timings: Timings) -> Score:
     )
 
 
-def run_name(
-    model: str, audio: str, star: float | None = None, star_words: bool = False
-) -> str:
+def run_name(model: str, audio: str, config: AlignConfig = AlignConfig()) -> str:
     """Name a run `<model>[-star<C>[-words]]-<audio>`, as its file is named."""
-    parts = [model]
-    if star is not None:
-        parts.append(f"star{star:g}")
-        if star_words:
-            parts.append("words")
-    parts.append(audio)
-    return "-".join(parts)
+    return "-".join(part for part in (model, config.name, audio) if part)
 
 
 def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:

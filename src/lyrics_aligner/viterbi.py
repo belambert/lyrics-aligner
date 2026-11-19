@@ -12,6 +12,8 @@ them into seconds.
 
 import torch
 
+from lyrics_aligner.config import AlignConfig, Star
+
 BLANK = 0  # every model's CTC blank
 NO_LINE = -1  # owner of a token that belongs to no line, like a separator
 
@@ -23,24 +25,23 @@ def align(
     emissions: torch.Tensor,
     lines: list[Words],
     sep: int | None = None,
-    star: float | None = None,
-    star_words: bool = False,
+    config: AlignConfig = AlignConfig(),
 ) -> list[FrameSpan | None]:
     """Time each line by forced alignment of its tokens to the emissions.
 
     Returns each line's frames, or None for lines with no tokens. `sep` goes
-    between words and at both ends. With `star`, an optional garbage token whose
-    log-prob is -`star` on every frame goes between lines (or with `star_words`,
-    between words) and at both ends, so singing that isn't in the lyrics has
-    somewhere to go.
+    between words and at both ends. With `config.star`, an optional garbage token
+    whose log-prob is -`config.star_cost` on every frame goes between lines (or
+    words) and at both ends, so singing that isn't in the lyrics has somewhere to
+    go.
     """
     garbage = None
-    if star is not None:
+    if config.star is not Star.none:
         garbage = emissions.shape[1]  # a new last column
-        column = torch.full((len(emissions), 1), -star)
+        column = torch.full((len(emissions), 1), -config.star_cost)
         emissions = torch.cat([emissions, column], 1)
 
-    tokens, owners = token_sequence(lines, sep, garbage, star_words)
+    tokens, owners = token_sequence(lines, sep, garbage, config.star)
     if not tokens:
         return [None] * len(lines)
     optional = [t == garbage for t in tokens]
@@ -49,7 +50,7 @@ def align(
 
 
 def token_sequence(
-    lines: list[Words], sep: int | None, garbage: int | None, star_words: bool
+    lines: list[Words], sep: int | None, garbage: int | None, star: Star
 ) -> tuple[list[int], list[int]]:
     """Join the lines' tokens into one sequence for the search.
 
@@ -68,12 +69,12 @@ def token_sequence(
     for i, words in enumerate(lines):
         if not words:
             continue
-        if garbage is not None and not star_words:
+        if garbage is not None and star is Star.lines:
             add(garbage)
         for word in words:
             if sep is not None:
                 add(sep)
-            if garbage is not None and star_words:
+            if garbage is not None and star is Star.words:
                 add(garbage)
             for token in word:
                 add(token, i)

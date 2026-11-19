@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from lyrics_aligner import alignments
+from lyrics_aligner.config import AlignConfig, Star
 from lyrics_aligner.dataset import Line, Track
 
 
@@ -38,6 +39,15 @@ def test_save_and_load(tmp_path: Path) -> None:
 
 def test_run_name() -> None:
     assert alignments.run_name("mms_fa", "htdemucs") == "mms_fa-htdemucs"
-    assert alignments.run_name("sylla", "original", 1.0) == "sylla-star1-original"
-    name = alignments.run_name("sylla", "htdemucs_ft", 0.75, star_words=True)
+    config = AlignConfig(Star.lines)
+    assert alignments.run_name("sylla", "original", config) == "sylla-star1-original"
+    config = AlignConfig(Star.words, star_cost=0.75)
+    name = alignments.run_name("sylla", "htdemucs_ft", config)
     assert name == "sylla-star0.75-words-htdemucs_ft"
+
+
+def test_config_name() -> None:
+    assert AlignConfig().name == ""
+    assert AlignConfig(Star.none, star_cost=2.0).name == ""
+    assert AlignConfig(Star.lines, star_cost=0.5).name == "star0.5"
+    assert AlignConfig(Star.words).name == "star1-words"
