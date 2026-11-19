@@ -9,7 +9,7 @@ import typer
 
 from lyrics_aligner import alignments
 from lyrics_aligner.dataset import SOURCES, Dataset, Track
-from lyrics_aligner.player import make_server
+from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
     from lyrics_aligner.models import Ctc

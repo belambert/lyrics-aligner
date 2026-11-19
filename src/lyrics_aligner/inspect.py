@@ -1,4 +1,4 @@
-"""Serve a web player that shows a track's lyrics in sync with its audio."""
+"""Serve the inspect page: a web player that shows lyrics in sync with the audio."""
 
 import json
 import re
@@ -12,7 +12,7 @@ from typing import Any
 from lyrics_aligner import alignments
 from lyrics_aligner.dataset import Dataset
 
-PAGE = files("lyrics_aligner") / "player.html"
+PAGE = files("lyrics_aligner") / "inspect.html"
 CHUNK = 1 << 16
 
 
@@ -22,7 +22,7 @@ def make_server(
     port: int = 8000,
     runs: Path = alignments.DIR,
 ) -> ThreadingHTTPServer:
-    """Build a server for the player; call `serve_forever()` to run it."""
+    """Build a server for the inspect page; call `serve_forever()` to run it."""
 
     class Bound(Handler):
         dataset = ds

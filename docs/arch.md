@@ -25,8 +25,8 @@ The whole package is about 750 lines of Python plus a 250-line HTML page:
 | `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | 77    | Saving, loading and scoring alignment runs.                  |
-| `player.py`     | 134   | Stdlib HTTP server for the player API and audio streaming.   |
-| `player.html`   | 252   | Single-page player UI in vanilla JS.                         |
+| `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
+| `inspect.html`  | 252   | Single-page player UI in vanilla JS.                         |
 
 ## Components
 
@@ -47,8 +47,8 @@ flowchart LR
         models["models.py<br/>Ctc models"]
         viterbi["viterbi.py<br/>align, viterbi"]
         runs["alignments.py<br/>save, load_all, score"]
-        player["player.py<br/>HTTP server"]
-        html["player.html<br/>browser UI"]
+        inspect["inspect.py<br/>HTTP server"]
+        html["inspect.html<br/>browser UI"]
     end
 
     subgraph disk["Local disk"]
@@ -60,10 +60,10 @@ flowchart LR
     cli -- align --> dataset
     cli -- align --> models
     cli -- align --> runs
-    cli -- inspect --> player
-    player --> dataset
-    player --> runs
-    player -- serves --> html
+    cli -- inspect --> inspect
+    inspect --> dataset
+    inspect --> runs
+    inspect -- serves --> html
 
     dataset -- snapshot_download --> dsO & dsH & dsF
     dataset -- extracts --> audio
@@ -74,7 +74,7 @@ flowchart LR
     runs <-- reads/writes --> json
 ```
 
-Dependencies between modules point one way: `cli` and `player` sit on top,
+Dependencies between modules point one way: `cli` and `inspect` sit on top,
 `models` depends on `viterbi` and `alignments.Span`, `viterbi` only on torch, and `alignments` depends only on
 `dataset.Track`. Torch, torchaudio and transformers are imported lazily, so
 `inspect` and `--help` never pay for them.
@@ -265,13 +265,13 @@ optional tokens.
 ```mermaid
 sequenceDiagram
     autonumber
-    participant B as Browser (player.html)
+    participant B as Browser (inspect.html)
     participant H as Handler
     participant D as Dataset
     participant R as alignments
 
     B->>H: GET /
-    H-->>B: player.html
+    H-->>B: inspect.html
     B->>H: GET /api/tracks
     H-->>B: id, title, artists, duration for every track
     B->>H: GET /api/tracks/{id}
@@ -320,7 +320,7 @@ track per line for readable diffs, with no lyrics.
 | `test_models.py`      | Text normalization, the aligner list, emission cache.                |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
-| `test_player.py`      | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
+| `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
 through `Dataset`'s `download` parameter, so they never touch the network or a
@@ -369,7 +369,7 @@ Roughly in order of value for the effort.
   remaining 1 to 5 second misses come from.
 - **Keep word timings.** `align` already knows every letter's frames, so it can
   return word spans at almost no cost. That enables word-level evaluation later
-  and word highlighting in the player.
+  and word highlighting in the inspect page.
 
 ### Performance
 
