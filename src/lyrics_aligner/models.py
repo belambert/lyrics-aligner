@@ -18,6 +18,7 @@ import torch
 import torchaudio.functional as AF
 
 from lyrics_aligner.alignments import Span
+from lyrics_aligner.files import atomic_write
 from lyrics_aligner.viterbi import FrameSpan, Words, align
 
 SR = 16_000  # sample rate the models take
@@ -68,11 +69,8 @@ class Ctc:
         # half precision halves the cache, and rounding fresh ones too keeps runs alike
         emissions = self.emissions(load(path)).half()
         if cache:
-            # write then rename so concurrent readers never see a partial file
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache.with_name(f".{cache.name}.tmp")
-            torch.save(emissions, tmp)
-            tmp.replace(cache)
+            with atomic_write(cache) as tmp:
+                torch.save(emissions, tmp)
         return emissions.float()
 
     @cached_property
