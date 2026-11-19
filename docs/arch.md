@@ -185,7 +185,7 @@ sequenceDiagram
     participant A as align / viterbi
     participant R as alignments
 
-    U->>C: align --aligner --source [--star] [--limit]
+    U->>C: align --aligner --source [--star] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
     C->>M: ALIGNERS[name](device, star, star_words)
@@ -204,7 +204,7 @@ sequenceDiagram
         M->>A: align(emis, words, sep, star, star_words)
         A-->>C: list[Span | None]
     end
-    opt no --limit
+    opt unless --no-save
         C->>R: save(name, timings, **meta)
     end
     C->>R: score(tracks, timings)
