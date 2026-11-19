@@ -89,13 +89,14 @@ def align(
     ds = Dataset()
     model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
     tracks = list(ds.tracks.values())[:limit]
-    timings = align_tracks(ds, model, tracks, source.value, cache)
+    timings, words = align_tracks(ds, model, tracks, source.value, cache)
 
     name = alignments.run_name(model.name, source.value, star, star_words)
     if save:
         path = alignments.save(
             name,
             timings,
+            words=words,
             aligner=model.name,
             source=source.value,
             star=star,
@@ -107,17 +108,22 @@ def align(
 
 def align_tracks(
     ds: Dataset, model: "Ctc", tracks: list[Track], source: str, cache: bool
-) -> dict[str, list[alignments.Span | None]]:
-    """Time each track's lines against its audio from `source`, printing progress."""
-    timings = {}
+) -> tuple[
+    dict[str, list[alignments.Span | None]],
+    dict[str, list[list[alignments.Span | None]]],
+]:
+    """Time each track's lines and words against its audio, printing progress."""
+    timings, words = {}, {}
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
         audio = ds.audio_path(track.id, source)
         emissions = ds.cache / "emissions" / model.name / source / f"{track.id}.pt"
         lines = [line.text for line in track.lines]
-        timings[track.id] = model(audio, lines, emissions if cache else None)
+        timings[track.id], words[track.id] = model(
+            audio, lines, emissions if cache else None
+        )
 
         elapsed = time.monotonic() - start
         artists = ", ".join(track.artists)
         typer.echo(f"[{i}/{len(tracks)}] {artists} - {track.title} ({elapsed:.0f}s)")
-    return timings
+    return timings, words

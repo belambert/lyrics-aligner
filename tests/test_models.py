@@ -47,14 +47,16 @@ class Fake(Ctc):
         return emissions({10: 1}, labels=2)
 
     def words(self, line: str) -> list[list[int]]:
-        return [[1]]
+        return [[1]] if line else []
 
 
 def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("lyrics_aligner.models.load", lambda path: torch.zeros(1))
     m, cache = Fake(), tmp_path / "e/t.pt"
 
-    first = m(Path("t.flac"), ["a"], cache)
+    first = m(Path("t.flac"), ["a", ""], cache)
     assert cache.exists()
-    assert m(Path("t.flac"), ["a"], cache) == first == [(10 * SEC, 11 * SEC)]
+    assert m(Path("t.flac"), ["a", ""], cache) == first
     assert m.runs == 1
+    # lines and their words in seconds; a line with no letters has neither
+    assert first == ([(10 * SEC, 11 * SEC), None], [[(10 * SEC, 11 * SEC)], []])

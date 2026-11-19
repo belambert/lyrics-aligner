@@ -4,11 +4,13 @@ Emissions are per-frame log-probabilities over a model's alphabet, with token 0
 the CTC blank. Each line's words are token ids. The tokens of all lines are
 joined into one sequence, and a Viterbi search finds the best path of that
 sequence through the frames. A line runs from its first letter's first frame to
-its last letter's last frame.
+its last letter's last frame, and each word likewise from its own letters.
 
 This module knows nothing about audio: spans are in frames, and `models` turns
 them into seconds.
 """
+
+from typing import NamedTuple
 
 import torch
 
@@ -16,7 +18,14 @@ BLANK = 0  # every model's CTC blank
 NO_LINE = -1  # owner of a token that belongs to no line, like a separator
 
 Words = list[list[int]]  # a line's words, each as token ids
-FrameSpan = tuple[int, int]  # a line's first frame and the frame after its last
+FrameSpan = tuple[int, int]  # a line's or word's first frame and the one after its last
+
+
+class Alignment(NamedTuple):
+    """Where each line, and each word of each line, is in the emissions."""
+
+    lines: list[FrameSpan | None]  # None for a line with no tokens
+    words: list[list[FrameSpan | None]]  # per line, None for a word with no tokens
 
 
 def align(
@@ -25,14 +34,14 @@ def align(
     sep: int | None = None,
     star: float | None = None,
     star_words: bool = False,
-) -> list[FrameSpan | None]:
-    """Time each line by forced alignment of its tokens to the emissions.
+) -> Alignment:
+    """Time each line and word by forced alignment of its tokens to the emissions.
 
-    Returns each line's frames, or None for lines with no tokens. `sep` goes
-    between words and at both ends. With `star`, an optional garbage token whose
-    log-prob is -`star` on every frame goes between lines (or with `star_words`,
-    between words) and at both ends, so singing that isn't in the lyrics has
-    somewhere to go.
+    Returns each line's frames, or None for lines with no tokens, and each of its
+    words' frames, likewise. `sep` goes between words and at both ends. With
+    `star`, an optional garbage token whose log-prob is -`star` on every frame goes
+    between lines (or with `star_words`, between words) and at both ends, so
+    singing that isn't in the lyrics has somewhere to go.
     """
     garbage = None
     if star is not None:
@@ -40,63 +49,80 @@ def align(
         column = torch.full((len(emissions), 1), -star)
         emissions = torch.cat([emissions, column], 1)
 
-    tokens, owners = token_sequence(lines, sep, garbage, star_words)
+    tokens, owners, word_owners = token_sequence(lines, sep, garbage, star_words)
     if not tokens:
-        return [None] * len(lines)
+        return Alignment([None] * len(lines), [[None] * len(w) for w in lines])
     optional = [t == garbage for t in tokens]
-    frames = viterbi(emissions, tokens, optional)
-    return line_spans(frames, owners, len(lines))
+    frames = viterbi(emissions, tokens, optional).tolist()
+    return Alignment(
+        line_spans(frames, owners, len(lines)),
+        word_spans(frames, owners, word_owners, lines),
+    )
 
 
 def token_sequence(
     lines: list[Words], sep: int | None, garbage: int | None, star_words: bool
-) -> tuple[list[int], list[int]]:
+) -> tuple[list[int], list[int], list[int]]:
     """Join the lines' tokens into one sequence for the search.
 
-    Returns the tokens and, for each one, the index of the line it belongs to, or
-    `NO_LINE` for separators and garbage. With `sep` and garbage between words,
-    `[["hi"], ["yo", "yo"]]` becomes `| * h i | * y o | * y o | *`. With no letters
-    at all, both lists are empty.
+    Returns the tokens and, for each one, the index of the line it belongs to and
+    of its word in that line, both `NO_LINE` for separators and garbage. With `sep`
+    and garbage between words, `[["hi"], ["yo", "yo"]]` becomes
+    `| * h i | * y o | * y o | *`. With no letters at all, all three lists are empty.
     """
     tokens: list[int] = []
     owners: list[int] = []
+    word_owners: list[int] = []
 
-    def add(token: int, owner: int = NO_LINE) -> None:
+    def add(token: int, owner: int = NO_LINE, word: int = NO_LINE) -> None:
         tokens.append(token)
         owners.append(owner)
+        word_owners.append(word)
 
     for i, words in enumerate(lines):
         if not words:
             continue
         if garbage is not None and not star_words:
             add(garbage)
-        for word in words:
+        for j, word in enumerate(words):
             if sep is not None:
                 add(sep)
             if garbage is not None and star_words:
                 add(garbage)
             for token in word:
-                add(token, i)
+                add(token, i, j)
     if not tokens:
-        return [], []
+        return [], [], []
 
     if sep is not None:
         add(sep)
     if garbage is not None:
         add(garbage)
-    return tokens, owners
+    return tokens, owners, word_owners
 
 
-def line_spans(
-    frames: torch.Tensor, owners: list[int], n: int
-) -> list[FrameSpan | None]:
+def line_spans(frames: list[int], owners: list[int], n: int) -> list[FrameSpan | None]:
     """Return each line's frames, from its first letter's to just past its last's."""
     spans: list[FrameSpan | None] = [None] * n
-    for frame, k in enumerate(frames.tolist()):
+    for frame, k in enumerate(frames):
         if k < 0 or (line := owners[k]) == NO_LINE:
             continue
         span = spans[line]
         spans[line] = (span[0] if span else frame, frame + 1)
+    return spans
+
+
+def word_spans(
+    frames: list[int], owners: list[int], word_owners: list[int], lines: list[Words]
+) -> list[list[FrameSpan | None]]:
+    """Return each line's words' frames, from first letter's to just past last's."""
+    spans: list[list[FrameSpan | None]] = [[None] * len(w) for w in lines]
+    for frame, k in enumerate(frames):
+        if k < 0 or (line := owners[k]) == NO_LINE:
+            continue
+        words, word = spans[line], word_owners[k]
+        span = words[word]
+        words[word] = (span[0] if span else frame, frame + 1)
     return spans
 
 

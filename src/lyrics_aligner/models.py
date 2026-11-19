@@ -50,15 +50,17 @@ class Ctc:
 
     def __call__(
         self, path: Path, lines: list[str], cache: Path | None = None
-    ) -> list[Span | None]:
-        """Return each line's start and end in seconds, or None for lines with no letters.
+    ) -> tuple[list[Span | None], list[list[Span | None]]]:
+        """Return each line's start and end in seconds, and each of its words'.
 
+        Lines with no letters are None and have no words. The words are the
+        model's own, from `words`, so ones it has no letters for are left out.
         With `cache`, the emissions are read from that file, or saved there.
         """
         emissions = self.cached_emissions(path, cache)
         words = [self.words(line) for line in lines]
         spans = align(emissions, words, self.sep, self.star, self.star_words)
-        return [None if span is None else seconds(span) for span in spans]
+        return seconds_of(spans.lines), [seconds_of(w) for w in spans.words]
 
     def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:
         """Return the audio's emissions, from `cache` if it exists, else computed."""
@@ -190,6 +192,11 @@ def seconds(span: FrameSpan) -> Span:
     """Convert a span of emission frames to seconds."""
     start, end = span
     return start * FRAME / SR, end * FRAME / SR
+
+
+def seconds_of(spans: list[FrameSpan | None]) -> list[Span | None]:
+    """Convert spans of emission frames to seconds, keeping the Nones."""
+    return [None if span is None else seconds(span) for span in spans]
 
 
 def ascii_words(text: str) -> list[str]:
