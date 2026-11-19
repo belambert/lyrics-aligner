@@ -16,13 +16,13 @@ does three things:
 3. **Inspect** tracks in a local web player that highlights lyrics in time,
    against either the reference or any saved alignment run.
 
-The whole package is about 850 lines of Python plus a 250-line HTML page:
+The whole package is about 900 lines of Python plus a 250-line HTML page:
 
 | Module          | Lines | Role                                                         |
 |-----------------|-------|--------------------------------------------------------------|
-| `cli.py`        | 123   | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | 130   | Typer app with the `align` and `inspect` commands.           |
 | `dataset.py`    | 110   | Track metadata, lazy dataset download, audio extraction.     |
-| `models.py`     | 212   | CTC models, emission caching, text normalization, audio.     |
+| `models.py`     | 257   | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | 176   | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | 90    | Naming, saving, loading and scoring alignment runs.          |
 | `inspect.py`    | 134   | Stdlib HTTP server for the inspect API and audio streaming.  |
@@ -148,12 +148,13 @@ classDiagram
         device: str
         star: float | None
         star_words: bool
+        batch_size: int
         model: nn.Module
         __call__(path, lines, cache) list~Span | None~
         cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
-        logits(wav) Tensor*
+        logits(wavs) list~Tensor~*
         words(line) Words*
     }
     class MmsFa {
@@ -194,6 +195,34 @@ downloads its vocabulary only when it first splits a line. `ALIGNERS` maps each
 subclass's `name` to the class; the CLI keeps a parallel hard-coded list so it
 can build its enum without importing torch, and a test checks the two agree.
 
+### Windows and Batches
+
+`emissions` cuts the audio into 30-second windows, each with 2 seconds of
+context either side (so the first is 32s, middle ones 34s and the last
+whatever is left), and keeps only each window's own frames. It passes up to
+`batch_size` windows (4 by default, `--batch-size`) to `logits` at once,
+except the last, usually short, one, which goes on its own: padding it to full
+length would cost as much as a whole window. `logits` runs a batch as one
+right-padded tensor, and has to give each window the logits it would get
+alone:
+
+- `MmsFa` layer-normalizes each window's samples itself, since torchaudio's
+  wrapper normalizes over the whole input tensor, and calls the
+  `Wav2Vec2Model` inside it with each window's length. Its convolutions have
+  no padding, and the encoder zeroes and masks frames past each length.
+- `W2vBert` extracts log-mel features one window at a time, since they are
+  normalized over time, pads them with the extractor's padding value, and
+  passes the attention mask. The conformer's depthwise convolution is causal,
+  so right padding never reaches a window's frames.
+
+So a padded window differs from running it alone only by float32 rounding: up
+to about 1e-3 in the log-probabilities of unlikely letters, the same as
+changing the number of CPU threads, and well inside the half-precision cache's
+own rounding. A test with small random networks checks this.
+
+On a CPU, batching saves no time, since one window already keeps every core
+busy; what it gains on a GPU hasn't been measured yet.
+
 ## Workflows
 
 ### Aligning a Source
@@ -213,7 +242,7 @@ sequenceDiagram
     U->>C: align --aligner --source [--star] [--limit --no-save]
     C->>D: Dataset()
     D->>D: download original parquet, read metadata
-    C->>M: ALIGNERS[name](device, star, star_words)
+    C->>M: ALIGNERS[name](device, star, star_words, batch_size)
     loop each track (first N with --limit)
         C->>D: audio_path(id, source)
         D-->>C: .flac (extracted on first use)
@@ -222,7 +251,7 @@ sequenceDiagram
             M->>M: torch.load(cache)
         else
             M->>M: load audio, 16kHz mono
-            M->>M: emissions(): 30s windows + 2s context, log_softmax
+            M->>M: emissions(): 30s windows + 2s context, batched, log_softmax
             M->>M: save half precision, atomically
         end
         M->>M: words() per line
@@ -337,7 +366,7 @@ track per line for readable diffs, with no lyrics.
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
 | `test_dataset.py`     | Metadata loading, audio extraction, lazy per-source download.        |
-| `test_models.py`      | Text normalization, the aligner list, emission cache.                |
+| `test_models.py`      | Text normalization, the aligner list, emission cache, batching.      |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring and the save/load round trip.                                |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
@@ -395,10 +424,6 @@ Roughly in order of value for the effort.
 
 Cached runs already take seconds, so model inference dominates a fresh run.
 
-- **Batch the windows.** `Ctc.emissions` runs each 34-second window through
-  the model one at a time. Padding a song's windows into one or a few batches
-  would use the GPU much better, especially for the 600M-parameter w2v-BERT
-  models.
 - **Overlap model and search.** Emissions for track *i+1* could be computed
   on the GPU while Viterbi runs for track *i* on the CPU, using a single worker
   thread. This matters more if the search grows, for example with word-level

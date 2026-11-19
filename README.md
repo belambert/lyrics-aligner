@@ -71,7 +71,11 @@ goes between every word instead. It works with any aligner.
 `--limit N` aligns only the first `N` tracks, for quick checks. It needs
 `--no-save`, which scores the run without writing it, so a partial run can't replace
 the full one. On an M4 Pro, `mms_fa` takes about 2 minutes for the whole dataset
-and the others about 5.
+and the others about 5, timed before the speedup below.
+
+The model hears each song in 30-second windows, `--batch-size` of them at a time
+(default 4). Lower it if the GPU runs out of memory; it doesn't change the
+results beyond float rounding.
 
 Each track's per-frame log-probabilities are cached in half precision under
 `.cache/lrc-bench/emissions/<aligner>/<source>/`, about 18MB a track for `w2v_bert`

@@ -63,6 +63,10 @@ DeviceOpt = Annotated[str | None, typer.Option(help="cpu, mps or cuda.")]
 CacheOpt = Annotated[
     bool, typer.Option(help="Reuse the model's per-frame probabilities.")
 ]
+BatchOpt = Annotated[
+    int,
+    typer.Option(min=1, help="Run this many 30s windows through the model at once."),
+]
 
 
 @app.command()
@@ -75,6 +79,7 @@ def align(
     save: SaveOpt = True,
     device: DeviceOpt = None,
     cache: CacheOpt = True,
+    batch_size: BatchOpt = 4,
 ) -> None:
     """Time every track's lyric lines, then save and score them."""
     if star_words and star is None:
@@ -87,7 +92,9 @@ def align(
     from lyrics_aligner.models import ALIGNERS, pick_device
 
     ds = Dataset()
-    model = ALIGNERS[aligner.value](device or pick_device(), star, star_words)
+    model = ALIGNERS[aligner.value](
+        device or pick_device(), star, star_words, batch_size=batch_size
+    )
     tracks = list(ds.tracks.values())[:limit]
     timings = align_tracks(ds, model, tracks, source.value, cache)
 

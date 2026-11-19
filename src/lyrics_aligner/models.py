@@ -8,13 +8,13 @@ where each line is in the emissions.
 import json
 import re
 import unicodedata
-from collections.abc import Callable
 from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 import soundfile as sf
 import torch
+import torch.nn.functional as F
 import torchaudio.functional as AF
 
 from lyrics_aligner.alignments import Span
@@ -25,6 +25,7 @@ FRAME = 320  # samples per emission frame (20ms)
 # audio goes through a model in windows, so memory stays flat on long songs, with
 # context either side so frames at a window's edge still hear their neighbors
 WINDOW, CONTEXT = 30 * SR, 2 * SR
+BATCH = 4  # windows per model call; fewer use less memory, with the same results
 # letters that NFKD doesn't reduce to a-z
 SPELLINGS = str.maketrans(
     {"œ": "oe", "æ": "ae", "ß": "ss", "ø": "o", "ł": "l", "đ": "d", "’": "'"}
@@ -35,7 +36,8 @@ class Ctc:
     """A CTC letter model whose emissions lyrics are force-aligned to.
 
     Subclasses supply `labels`, and optionally `sep`, plus `load`, `logits` and
-    `words`. The network is loaded only when emissions aren't cached.
+    `words`. The network is loaded only when emissions aren't cached. Up to
+    `batch_size` windows of a song go through it at once.
     """
 
     name: str
@@ -43,10 +45,15 @@ class Ctc:
     sep: int | None = None  # token the model was trained to put between words
 
     def __init__(
-        self, device: str, star: float | None = None, star_words: bool = False
+        self,
+        device: str,
+        star: float | None = None,
+        star_words: bool = False,
+        batch_size: int = BATCH,
     ) -> None:
         self.device = device
         self.star, self.star_words = star, star_words
+        self.batch_size = batch_size
 
     def __call__(
         self, path: Path, lines: list[str], cache: Path | None = None
@@ -83,21 +90,33 @@ class Ctc:
     @torch.inference_mode()
     def emissions(self, wav: torch.Tensor) -> torch.Tensor:
         """Return per-frame log-probabilities over the model's alphabet."""
-        chunks = []
+        # each window runs with context either side, then keeps only its own frames
+        windows, firsts = [], []
         for start in range(0, len(wav), WINDOW):
-            # run the window with context either side, then keep only its own frames
             context_start = max(start - CONTEXT, 0)
-            logits = self.logits(wav[context_start : start + WINDOW + CONTEXT])
-            first = (start - context_start) // FRAME
-            chunks.append(logits[first : first + WINDOW // FRAME].float().cpu())
+            windows.append(wav[context_start : start + WINDOW + CONTEXT])
+            firsts.append((start - context_start) // FRAME)
+
+        # batches are padded to their longest window, so the last window, which is
+        # usually short, runs on its own rather than padded to full length
+        last = len(windows) - 1
+        bounds = [*range(0, last, self.batch_size), last, len(windows)]
+        chunks = []
+        for a, b in zip(bounds, bounds[1:]):
+            for logits, first in zip(self.logits(windows[a:b]), firsts[a:b]):
+                chunks.append(logits[first : first + WINDOW // FRAME].float().cpu())
         return torch.cat(chunks).log_softmax(-1)
 
     def load(self) -> torch.nn.Module:
         """Return the network."""
         raise NotImplementedError
 
-    def logits(self, wav: torch.Tensor) -> torch.Tensor:
-        """Return a window's per-frame logits."""
+    def logits(self, wavs: list[torch.Tensor]) -> list[torch.Tensor]:
+        """Return each window's per-frame logits, run as one padded batch.
+
+        Each window's logits must match running it alone: the padding has to be
+        masked out, and anything normalized over time normalized per window.
+        """
         raise NotImplementedError
 
     def words(self, line: str) -> Words:
@@ -119,11 +138,21 @@ class MmsFa(Ctc):
     def load(self) -> torch.nn.Module:
         from torchaudio.pipelines import MMS_FA
 
-        # its own star column is free (log-prob 0), so we add a tunable one instead
-        return MMS_FA.get_model(with_star=False)
+        # its own star column is free (log-prob 0), so we add a tunable one instead.
+        # The wrapper's input layer norm would span the whole batch, so we take the
+        # Wav2Vec2Model inside and normalize each window in `logits` instead.
+        model: torch.nn.Module = MMS_FA.get_model(with_star=False).model
+        return model
 
-    def logits(self, wav: torch.Tensor) -> torch.Tensor:
-        return self.model(wav[None].to(self.device))[0][0]
+    def logits(self, wavs: list[torch.Tensor]) -> list[torch.Tensor]:
+        lengths = torch.tensor([len(w) for w in wavs])
+        # the convolutions have no padding, and the encoder masks frames past
+        # each window's length, so zero padding doesn't reach its frames
+        x = torch.nn.utils.rnn.pad_sequence(
+            [F.layer_norm(w, w.shape) for w in wavs], batch_first=True
+        )
+        logits, frames = self.model(x.to(self.device), lengths.to(self.device))
+        return [out[:n] for out, n in zip(logits, frames.tolist())]
 
     def words(self, line: str) -> Words:
         return [[self.labels[c] for c in word] for word in ascii_words(line)]
@@ -153,15 +182,31 @@ class W2vBert(Ctc):
         return Wav2Vec2BertForCTC.from_pretrained(self.repo)
 
     @cached_property
-    def features(self) -> Callable[..., Any]:
+    def features(self) -> Any:
         """The model's log-mel feature extractor."""
         from transformers import AutoFeatureExtractor
 
         return AutoFeatureExtractor.from_pretrained(self.repo)
 
-    def logits(self, wav: torch.Tensor) -> torch.Tensor:
-        x = self.features(wav.numpy(), sampling_rate=SR, return_tensors="pt")
-        return self.model(**x.to(self.device)).logits[0]
+    def logits(self, wavs: list[torch.Tensor]) -> list[torch.Tensor]:
+        # features are normalized per window, so extract them one window at a time,
+        # then pad them as the extractor does, masked out of attention; the
+        # conformer's convolution is causal, so right padding doesn't reach back
+        feats = [
+            self.features(w.numpy(), sampling_rate=SR, return_tensors="pt")
+            for w in wavs
+        ]
+        pad = self.features.padding_value
+        x = torch.nn.utils.rnn.pad_sequence(
+            [f.input_features[0] for f in feats], batch_first=True, padding_value=pad
+        )
+        mask = torch.nn.utils.rnn.pad_sequence(
+            [f.attention_mask[0] for f in feats], batch_first=True
+        )
+        out = self.model(
+            input_features=x.to(self.device), attention_mask=mask.to(self.device)
+        )
+        return [o[: len(f.input_features[0])] for o, f in zip(out.logits, feats)]
 
     def words(self, line: str) -> Words:
         # the model writes lowercase NFKC text, without punctuation
