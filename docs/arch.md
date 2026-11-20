@@ -366,8 +366,8 @@ sequenceDiagram
         C->>S: read(path)
         S-->>C: Song: tags, length, Spotify id from the file name
         C->>L: lyrics(song)
-        L-->>C: LRCLIB plain lyrics, synced?, instrumental?
-        alt skipped (no tags, id or lyrics; already synced or in repo)
+        L-->>C: LRCLIB plain lyrics (or synced, untimed), instrumental?
+        alt skipped (no tags, id or lyrics, or already in repo)
             C-->>U: Skipped file: reason
         else
             C->>M: cached_emissions(audio bytes, None), align(emissions, lines)
@@ -411,7 +411,7 @@ track per line for readable diffs, with no lyrics.
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 | `test_lrc.py`         | LRC timestamps, tags, stanza breaks and untimed lines.               |
-| `test_lrclib.py`      | LRCLIB queries and 404s.                                             |
+| `test_lrclib.py`      | LRCLIB queries, 404s, and text from synced-only lyrics.              |
 | `test_add.py`         | Tags and ids from names, and `add` end to end with a fake model.     |
 
 Tests use a synthetic two-track in-memory dataset (`tests/conftest.py`), passed

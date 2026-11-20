@@ -138,8 +138,8 @@ def add(
     """Time a folder of songs' lyrics from LRCLIB and add them to lrc-lyrics.
 
     Each file is named by its song's Spotify track id, like `<id>.flac`, and needs
-    title and artist tags. Songs LRCLIB already has timings for are skipped. New
-    files are committed, not pushed.
+    title and artist tags. Songs are aligned even when LRCLIB has timings for
+    them. New files are committed, not pushed.
     """
     out = repo / "lyrics"
     if not out.is_dir():
@@ -225,8 +225,6 @@ def prepare(
     found = lrclib.lyrics(song)
     if found is None:
         return "not on LRCLIB"
-    if found.synced:
-        return "LRCLIB already has timings"
     if found.instrumental or not found.plain.strip():
         return "no lyrics on LRCLIB"
     return song, id, found.plain.splitlines()

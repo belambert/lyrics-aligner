@@ -165,9 +165,11 @@ each `.flac`, `.mp3`, `.ogg`, `.opus` or `.wav` file under the folder, it:
    `[length]` and `[re]` tags, one `[mm:ss.xx]` line per lyric line, and a bare
    end time at each stanza break and after the last line.
 
-Songs are skipped, with the reason printed, when the file name isn't a Spotify
-track id, the title or artist tag is missing, LRCLIB doesn't know them or has no lyrics, LRCLIB already has timings
-for them, or the repo already has their file (pass `--overwrite` to redo it).
+Songs are aligned even when LRCLIB already has timings for them; where it only
+has synced lyrics, their text is used. Songs are skipped, with the reason
+printed, when the file name isn't a Spotify track id, the title or artist tag is
+missing, LRCLIB doesn't know them or has no lyrics, or the repo already has
+their file (pass `--overwrite` to redo it).
 The new files are committed to the checkout, using its git identity, but not
 pushed, so listen along with a few in a player that shows LRC before you push.
 Pass `--no-commit` to leave them uncommitted.

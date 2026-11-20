@@ -61,11 +61,11 @@ def test_add(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for k, v in {"user.name": "T", "user.email": "t@example.com"}.items():
         subprocess.run(["git", "-C", str(repo), "config", k, v], check=True)
 
-    synced = ID.replace("Q", "R")
+    empty = ID.replace("Q", "R")
     flac(music / f"{ID}.flac", title="A", artist="X")
     flac(music / "B.flac", title="B", artist="X")
-    flac(music / f"{synced}.flac", title="C", artist="X")
-    found = {"A": Lyrics("a\n\na\n", False, False), "C": Lyrics("", True, False)}
+    flac(music / f"{empty}.flac", title="C", artist="X")
+    found = {"A": Lyrics("a\n\na\n", False), "C": Lyrics("", False)}
     monkeypatch.setattr(lrclib, "lyrics", lambda song: found.get(song.title))
     monkeypatch.setitem(models.MODELS, "sylla", Fake)
 
@@ -75,7 +75,7 @@ def test_add(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert result.exit_code == 0, result.output
     assert "Skipped B.flac: its name isn't a Spotify track id" in result.output
-    assert f"Skipped {synced}.flac: LRCLIB already has timings" in result.output
+    assert f"Skipped {empty}.flac: no lyrics on LRCLIB" in result.output
 
     lines = (repo / "lyrics" / f"{ID}.lrc").read_text().splitlines()
     assert lines[:3] == [f"[id:{ID}]", "[ti:A]", "[ar:X]"]
