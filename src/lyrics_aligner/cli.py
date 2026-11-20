@@ -1,16 +1,19 @@
 """Command-line interface."""
 
+import subprocess
 import time
 import webbrowser
 from dataclasses import asdict
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from lyrics_aligner import alignments, dataset
+from lyrics_aligner import alignments, dataset, lrc, lrclib, songs
 from lyrics_aligner.config import AlignConfig, Star
 from lyrics_aligner.dataset import AUDIO_VERSIONS, Track
+from lyrics_aligner.files import atomic_write
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
@@ -27,7 +30,7 @@ Model = StrEnum("Model", {m: m for m in ("mms_fa", "w2v_bert", "sylla")})  # typ
 
 @app.callback()
 def main() -> None:
-    """Experiment with lyrics forced alignment on LRC-Bench Audio."""
+    """Align lyrics to audio: experiments on LRC-Bench Audio, and your own songs."""
 
 
 # align's options, named so its signature reads as a list of settings
@@ -108,6 +111,70 @@ def inspect(
         pass
 
 
+FolderArg = Annotated[
+    Path,
+    typer.Argument(help="Folder of audio files.", exists=True, file_okay=False),
+]
+RepoOpt = Annotated[
+    Path, typer.Option(help="Checkout of the lrc-lyrics repo to add the lyrics to.")
+]
+OverwriteOpt = Annotated[
+    bool, typer.Option(help="Replace lyrics the repo already has.")
+]
+CommitOpt = Annotated[bool, typer.Option(help="Commit the new lyrics to the repo.")]
+
+
+@app.command()
+def add(
+    folder: FolderArg,
+    repo: RepoOpt,
+    model: ModelOpt = Model["sylla"],
+    star: StarOpt = Star.words,
+    star_cost: StarCostOpt = 1.0,
+    device: DeviceOpt = None,
+    overwrite: OverwriteOpt = False,
+    commit: CommitOpt = True,
+) -> None:
+    """Time a folder of songs' lyrics from LRCLIB and add them to lrc-lyrics.
+
+    Each file is named by its song's Spotify track id, like `<id>.flac`, and needs
+    title and artist tags. Songs are aligned even when LRCLIB has timings for
+    them. New files are committed, not pushed.
+    """
+    out = repo / "lyrics"
+    if not out.is_dir():
+        raise typer.BadParameter(f"no lyrics/ folder in {repo}", param_hint="--repo")
+
+    from lyrics_aligner.models import MODELS, pick_device
+
+    config = AlignConfig(star, star_cost)
+    ctc = MODELS[model.value](device or pick_device(), config)
+    by = f"lyrics-aligner ({'-'.join(p for p in (ctc.name, config.name) if p)})"
+
+    added = []
+    for path in songs.find(folder):
+        found = prepare(path, out, overwrite)
+        if isinstance(found, str):
+            typer.echo(f"Skipped {path.name}: {found}")
+            continue
+
+        song, id, lines = found
+        spans = ctc.align(ctc.cached_emissions(path.read_bytes(), None), lines)
+        dest = out / f"{id}.lrc"
+        with atomic_write(dest) as tmp:
+            tmp.write_text(lrc.lrc(song, id, lines, spans, by))
+        added.append(dest)
+        typer.echo(f"Added {dest.name}: {song.artist} - {song.title}")
+
+    if commit and added:
+        plural = "s" if len(added) > 1 else ""
+        message = f"feat: add timed lyrics for {len(added)} song{plural}"
+        # git -C resolves paths from the repo, so name them from there
+        git(repo, "add", *(str(p.relative_to(repo)) for p in added))
+        git(repo, "commit", "-m", message)
+        typer.echo(f"Committed {len(added)} file{plural} to {repo}; push to publish")
+
+
 def compute_emission_probs(
     model: "Ctc", ds: "datasets.Dataset", audio_version: str, cache: bool
 ) -> dict[str, "torch.Tensor"]:
@@ -139,3 +206,29 @@ def align_tracks(
     }
     typer.echo(f"Aligned {len(tracks)} tracks ({time.monotonic() - start:.0f}s)")
     return timings
+
+
+def prepare(
+    path: Path, out: Path, overwrite: bool
+) -> tuple[songs.Song, str, list[str]] | str:
+    """Return a song, its Spotify id and lyric lines, or why it's skipped."""
+    song = songs.read(path)
+    if not (song.title and song.artist):
+        return "no title or artist tag"
+
+    id = song.spotify_id
+    if not id:
+        return "its name isn't a Spotify track id"
+    if (out / f"{id}.lrc").exists() and not overwrite:
+        return f"already in the repo as {id}.lrc"
+
+    found = lrclib.lyrics(song)
+    if found is None:
+        return "not on LRCLIB"
+    if found.instrumental or not found.plain.strip():
+        return "no lyrics on LRCLIB"
+    return song, id, found.plain.splitlines()
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True)

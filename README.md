@@ -145,6 +145,35 @@ open a track, without restarting the player.
 The recordings are copyrighted and for private research use, so the player only
 listens on `127.0.0.1`.
 
+## Adding Lyrics to lrc-lyrics
+
+`add` times the lyrics of a folder of your own songs and adds them to a local
+checkout of [lrc-lyrics](https://github.com/belambert/lrc-lyrics):
+
+    uv run lyrics-aligner add ~/Music/some-album --repo ~/src/lrc-lyrics
+
+Each audio file is named by its song's Spotify track id, like
+`3uVXrgObuBcBMUOsvwQtob.flac`, the same id that names its file in lrc-lyrics. For
+each `.flac`, `.mp3`, `.ogg`, `.opus` or `.wav` file under the folder, it:
+
+1. Reads the title, artist, album and length from the file's tags.
+2. Looks up the plain lyrics on [LRCLIB](https://lrclib.net), matching title,
+   artist and length to within a couple of seconds.
+3. Aligns them to the audio, with `sylla` and `--star words` by default, the best
+   setup on unseparated audio above.
+4. Writes `lyrics/<spotify id>.lrc`, with `[id]`, `[ti]`, `[ar]`, `[al]`,
+   `[length]` and `[re]` tags, one `[mm:ss.xx]` line per lyric line, and a bare
+   end time at each stanza break and after the last line.
+
+Songs are aligned even when LRCLIB already has timings for them; where it only
+has synced lyrics, their text is used. Songs are skipped, with the reason
+printed, when the file name isn't a Spotify track id, the title or artist tag is
+missing, LRCLIB doesn't know them or has no lyrics, or the repo already has
+their file (pass `--overwrite` to redo it).
+The new files are committed to the checkout, using its git identity, but not
+pushed, so listen along with a few in a player that shows LRC before you push.
+Pass `--no-commit` to leave them uncommitted.
+
 ## Development
 
     uv run pytest

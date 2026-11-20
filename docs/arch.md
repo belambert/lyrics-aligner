@@ -20,13 +20,16 @@ The package's modules:
 
 | Module          | Role                                                         |
 |-----------------|--------------------------------------------------------------|
-| `cli.py`        | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | Typer app with the `align`, `inspect` and `add` commands.    |
 | `dataset.py`    | Loads each audio version's dataset; turns rows into tracks.  |
 | `models.py`     | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | Naming, saving, loading and scoring alignment runs.          |
 | `config.py`     | `AlignConfig` and the `Star` placement enum; no torch.       |
 | `files.py`      | Atomic file writes, so readers never see a partial file.     |
+| `songs.py`      | Finds audio files; reads tags; takes ids from names.         |
+| `lrclib.py`     | Looks up songs' plain lyrics on LRCLIB.                      |
+| `lrc.py`        | Formats timed lyrics as LRC, as lrc-lyrics stores them.      |
 | `inspect.py`    | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | Single-page player UI in vanilla JS.                         |
 
@@ -38,7 +41,7 @@ Two views: which modules import which, and where data comes from and goes.
 
 ```mermaid
 flowchart TD
-    cli["cli.py<br/>Typer app: align, inspect"]
+    cli["cli.py<br/>Typer app: align, inspect, add"]
     inspect["inspect.py<br/>HTTP server + inspect.html"]
     models["models.py<br/>Ctc models"]
     viterbi["viterbi.py<br/>align, viterbi"]
@@ -46,6 +49,9 @@ flowchart TD
     dataset["dataset.py<br/>load, Track, Line"]
     files["files.py<br/>atomic_write"]
     config["config.py<br/>AlignConfig, Star"]
+    songs["songs.py<br/>find, read, Song"]
+    lrclib["lrclib.py<br/>lyrics, Lyrics"]
+    lrc["lrc.py<br/>lrc, stamp"]
 
     cli --> inspect
     cli -. "align only" .-> models
@@ -58,6 +64,9 @@ flowchart TD
     runs --> dataset
     models & runs --> files
     cli & viterbi & runs --> config
+    cli --> songs & lrclib & lrc
+    lrclib & lrc --> songs
+    lrc --> runs
 ```
 
 Imports point one way, with no cycles. `viterbi` depends only on torch and `config`, and
@@ -337,6 +346,46 @@ without a restart.
 for the same model and audio version share the emissions cache, which is written
 atomically.
 
+### Adding Lyrics to lrc-lyrics
+
+`lyrics-aligner add <folder> --repo <lrc-lyrics checkout>`
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant C as cli.add
+    participant S as songs
+    participant L as lrclib
+    participant M as Ctc subclass
+    participant G as lrc-lyrics checkout
+
+    U->>C: add folder --repo [--model --star --star-cost --overwrite --no-commit]
+    C->>M: MODELS[name](device, AlignConfig(star, star_cost))
+    loop each audio file (find)
+        C->>S: read(path)
+        S-->>C: Song: tags, length, Spotify id from the file name
+        C->>L: lyrics(song)
+        L-->>C: LRCLIB plain lyrics (or synced, untimed), instrumental?
+        alt skipped (no tags, id or lyrics, or already in repo)
+            C-->>U: Skipped file: reason
+        else
+            C->>M: cached_emissions(audio bytes, None), align(emissions, lines)
+            M-->>C: list[Span | None]
+            C->>G: write lyrics/<id>.lrc (lrc.lrc), atomically
+        end
+    end
+    opt files added, unless --no-commit
+        C->>G: git add, git commit
+    end
+```
+
+Nothing is cached: each song's emissions are computed, used and dropped. A file
+whose name isn't 22 letters and digits, as Spotify ids are, is skipped. LRCLIB's
+`get` endpoint is asked without the album, since tags often name another release
+of the same recording, and with the rounded length, which it matches to within
+two seconds.
+
 ## Storage Layout
 
 ```text
@@ -361,6 +410,9 @@ track per line for readable diffs, with no lyrics.
 | `test_alignments.py`  | Scoring, run names and the save/load round trip.                     |
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
+| `test_lrc.py`         | LRC timestamps, tags, stanza breaks and untimed lines.               |
+| `test_lrclib.py`      | LRCLIB queries, 404s, and text from synced-only lyrics.              |
+| `test_add.py`         | Tags and ids from names, and `add` end to end with a fake model.     |
 
 Tests use a synthetic two-track in-memory dataset (`tests/conftest.py`), passed
 straight to `make_server` or patched in for `load_dataset`, so they never touch
