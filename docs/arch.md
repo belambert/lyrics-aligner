@@ -21,7 +21,7 @@ The package's modules:
 | Module          | Role                                                         |
 |-----------------|--------------------------------------------------------------|
 | `cli.py`        | Typer app with the `align` and `inspect` commands.           |
-| `dataset.py`    | Track metadata, lazy dataset download, audio extraction.     |
+| `dataset.py`    | Loads each audio version's dataset; turns rows into tracks.  |
 | `models.py`     | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | Naming, saving, loading and scoring alignment runs.          |
@@ -43,7 +43,7 @@ flowchart TD
     models["models.py<br/>Ctc models"]
     viterbi["viterbi.py<br/>align, viterbi"]
     runs["alignments.py<br/>run_name, save, load_all, score"]
-    dataset["dataset.py<br/>tracks, audio_path, Track, Line"]
+    dataset["dataset.py<br/>load, track, Track, Line"]
     files["files.py<br/>atomic_write"]
     config["config.py<br/>AlignConfig, Star"]
 
@@ -56,13 +56,13 @@ flowchart TD
     models --> viterbi
     models --> runs
     runs --> dataset
-    dataset & models & runs --> files
+    models & runs --> files
     cli & viterbi & runs --> config
 ```
 
 Imports point one way, with no cycles. `viterbi` depends only on torch and `config`, and
-`models` uses `alignments` only for the `Span` type. `dataset`, `models` and
-`alignments` write their files through `files.atomic_write`, which writes a
+`models` uses `alignments` only for the `Span` type. `models` and `alignments`
+write their files through `files.atomic_write`, which writes a
 hidden temporary file of its own and renames it, so concurrent readers (other
 Slurm jobs, the inspect server) never see a partial one and concurrent writers
 never share a temporary file. The CLI imports `models`, and with it torch,
@@ -80,26 +80,25 @@ flowchart LR
     end
 
     subgraph cache[".cache/lrc-bench/"]
-        audio[("#lt;audio version#gt;/#lt;id#gt;.flac")]
         emis[("emissions/#lt;model#gt;/#lt;audio version#gt;/#lt;id#gt;.pt")]
     end
 
     json[("alignments/*.json<br/>(in git)")]
     browser(["browser"])
 
-    hfdata -- datasets --> dataset -- extracts --> audio
-    audio --> models
+    hfdata -- load_dataset --> dataset -- rows --> cli
+    cli -- FLAC bytes --> models
     hfmodels & pt -- weights --> models
     models <-- cached --> emis
     models -- emissions, tokens --> viterbi -- frame spans --> models
     models -- line spans --> cli -- save --> json
     json -- load_all --> inspect
-    audio -- streamed --> inspect -- HTTP --> browser
+    dataset -- FLAC bytes --> inspect -- HTTP --> browser
 ```
 
-`dataset.audio_path` decides where extracted audio goes, and `Ctc.cache_path`
-where a model's emissions go; `Ctc.cached_emissions` reads and writes the
-emissions file it is given. Model weights are cached by Hugging Face and torch under `~/.cache`.
+Audio is never written out: it stays in the Hugging Face cache and is read from
+each row as FLAC bytes. `Ctc.cache_path` decides where a model's emissions go,
+and `Ctc.cached_emissions` reads and writes the emissions file it is given. Model weights are cached by Hugging Face and torch under `~/.cache`.
 
 ## Classes and Types
 
@@ -133,6 +132,9 @@ classDiagram
     }
     class Handler {
         <<BaseHTTPRequestHandler>>
+        audio: Mapping~str, HF Dataset~
+        tracks: dict~str, Track~
+        rows: dict~str, dict~str, int~~
         runs_dir: Path
         do_GET()
     }
@@ -142,12 +144,9 @@ classDiagram
 ```
 
 `Track` and `Line` are in `dataset.py`, `Score` in `alignments.py`, and
-`Handler` in `inspect.py`. `dataset.py` has no class of its own: `tracks()` loads
-the metadata, `audio_path(id, audio_version)` extracts audio, and `hf(audio_version)` and
-`rows(audio_version)` load each audio version's dataset and index it by track. All but
-`audio_path` are memoized with `functools.cache`, so each dataset is loaded once
-per process. Two threads loading the same one at once both load it, which only
-wastes time, since `datasets` caches on disk.
+`Handler` in `inspect.py`. `dataset.load(audio_version)` is one `load_dataset`
+call, with the audio column cast to undecoded bytes, and `dataset.track(row)`
+turns a row into a `Track`. Callers keep the dataset they loaded and pass it on.
 
 ### Models
 
@@ -165,7 +164,7 @@ classDiagram
         model: nn.Module
         align(emissions, lines) list~Span | None~
         cache_path(audio_version, id) Path
-        cached_emissions(path, cache) Tensor
+        cached_emissions(flac, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
         logits(wav) Tensor*
@@ -226,17 +225,16 @@ sequenceDiagram
     participant R as alignments
 
     U->>C: align --model --audio-version [--star --star-cost] [--limit --no-save]
-    C->>D: tracks()
-    D->>D: load_dataset(original), read metadata
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
-    loop each track (first N with --limit)
-        C->>D: audio_path(id, audio_version)
-        D-->>C: .flac (extracted on first use)
-        C->>M: cached_emissions(path, cache_path(audio_version, id))
+    C->>D: load(audio_version)
+    D-->>C: HF dataset (first N rows with --limit)
+    loop each row
+        C->>D: track(row)
+        C->>M: cached_emissions(FLAC bytes, cache_path(audio_version, id))
         alt emissions cached
             M->>M: torch.load(cache)
         else
-            M->>M: load audio, 16kHz mono
+            M->>M: decode FLAC, 16kHz mono
             M->>M: emissions(): 30s windows + 2s context, log_softmax
             M->>M: save half precision, atomically
         end
@@ -319,14 +317,15 @@ sequenceDiagram
     H->>R: load_all(alignments/)
     H-->>B: track lines + audio versions + this track's runs
     B->>H: GET /audio/{audio version}/{id}.flac (Range)
-    H->>D: audio_path(id, audio_version)
-    Note over D: first use of any audio version downloads<br/>its whole dataset
-    H-->>B: 200 or 206 partial content, streamed in 64KB chunks
+    H->>H: row's FLAC bytes, sliced to the range
+    H-->>B: 200 or 206 partial content
     B->>B: tick(): highlight active line, show error d per line
 ```
 
-The server is a `ThreadingHTTPServer` bound to `127.0.0.1`, since the audio is
-copyrighted. Runs are reread on each track request, so new alignments appear
+`cli.inspect` loads every audio version with `dataset.load` and hands them to
+`make_server`, which reads the tracks from `original` and indexes each version's
+rows by track id. The server is a `ThreadingHTTPServer` bound to `127.0.0.1`,
+since the audio is copyrighted. Runs are reread on each track request, so new alignments appear
 without a restart.
 
 ### Running on Slurm
@@ -341,9 +340,6 @@ atomically.
 
 ```text
 .cache/lrc-bench/                     # gitignored
-├── original/<track id>.flac          # extracted from the dataset on first use
-├── htdemucs/<track id>.flac
-├── htdemucs_ft/<track id>.flac
 └── emissions/<model>/<audio version>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
 └── <model>[-star<C>[-words]]-<audio version>.json
@@ -358,17 +354,16 @@ track per line for readable diffs, with no lyrics.
 
 | Test file             | Covers                                                               |
 |-----------------------|----------------------------------------------------------------------|
-| `test_dataset.py`     | Metadata loading, audio extraction, lazy per-audio download.         |
-| `test_models.py`      | Text normalization, the model list, emission cache.                  |
+| `test_dataset.py`     | Loading an audio version, turning a row into a track.                |
+| `test_models.py`      | Text normalization, the model list, FLAC decoding, emission cache.   |
 | `test_viterbi.py`     | `align`, Viterbi ties and skips, allowed steps.                      |
 | `test_alignments.py`  | Scoring, run names and the save/load round trip.                     |
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
-Tests use a synthetic two-track in-memory dataset. An autouse fixture in
-`tests/conftest.py` patches `dataset.load`, `AUDIO_VERSIONS` and `CACHE` and clears the
-memoized loaders, so tests never touch the network, a real model, or each
-other's data.
+Tests use a synthetic two-track in-memory dataset (`tests/conftest.py`), passed
+straight to `make_server` or patched in for `load_dataset`, so they never touch
+the network or a real model.
 
 CI runs on pushes to `main` and on PRs:
 

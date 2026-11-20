@@ -5,6 +5,7 @@ alphabet, and splits a line into words of token ids. `Ctc.align` then finds
 where each line is in the emissions, with `viterbi.align`.
 """
 
+import io
 import json
 import re
 import unicodedata
@@ -60,13 +61,13 @@ class Ctc:
         """Return where this model's emissions for a track's audio are cached."""
         return EMISSIONS / self.name / audio_version / f"{id}.pt"
 
-    def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:
-        """Return the audio's emissions in half precision, from `cache` if it exists."""
+    def cached_emissions(self, flac: bytes, cache: Path | None) -> torch.Tensor:
+        """Return a FLAC file's emissions in half precision, from `cache` if it exists."""
         if cache and cache.exists():
             return torch.load(cache)
 
         # half precision halves the cache, and rounding fresh ones too keeps runs alike
-        emissions = self.emissions(load(path)).half()
+        emissions = self.emissions(load(flac)).half()
         if cache:
             with atomic_write(cache) as tmp:
                 torch.save(emissions, tmp)
@@ -196,9 +197,9 @@ def ascii_words(text: str) -> list[str]:
     return re.findall(r"[a-z']+", letters)
 
 
-def load(path: Path) -> torch.Tensor:
-    """Read audio as mono at the models' sample rate."""
-    wav, sr = sf.read(path, dtype="float32", always_2d=True)
+def load(flac: bytes) -> torch.Tensor:
+    """Decode FLAC audio as mono at the models' sample rate."""
+    wav, sr = sf.read(io.BytesIO(flac), dtype="float32", always_2d=True)
     return AF.resample(torch.from_numpy(wav.mean(1)), sr, SR)
 
 

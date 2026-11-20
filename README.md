@@ -23,20 +23,18 @@ Hugging Face dataset, downloaded the first time it's needed:
 | `htdemucs_ft` | [lrc-bench-vocals-htdemucs-ft](https://huggingface.co/datasets/blambert/lrc-bench-vocals-htdemucs-ft) | Fine-tuned Demucs vocals | 773MB |
 
 To add an audio version, upload a dataset with the same columns and add it to
-`AUDIO_VERSIONS` in
-`src/lyrics_aligner/dataset.py`.
+`AUDIO_VERSIONS` in `src/lyrics_aligner/dataset.py`.
 
 They're loaded with Hugging Face `datasets`, which keeps the download and an Arrow
 copy of it under `~/.cache/huggingface/`, so expect about twice the sizes above.
-Each track's audio is extracted to `.cache/lrc-bench/<audio version>/<track id>.flac` on
-first use, and read from there afterwards. In code:
+`dataset.load` returns the dataset with each row's audio left as FLAC bytes. In code:
 
 ```python
 from lyrics_aligner import dataset
 
-for id, track in dataset.tracks().items():
-    path = dataset.audio_path(id, "htdemucs")  # or another audio version
-    ...  # track.lines holds the reference timings
+for row in dataset.load("htdemucs"):  # or another audio version
+    track = dataset.track(row)  # track.lines holds the reference timings
+    flac = row["audio"]["bytes"]
 ```
 
 ## Aligning
@@ -135,8 +133,8 @@ This opens a local player in your browser. Pick a track from the list, click a l
 to jump to it, and use the keyboard to get around: space plays and pauses, ←/→ skip
 5s, and ↑/↓ go to the previous or next line. Lowering the speed helps when checking
 timings closely. Switch between audio versions with the buttons above the lyrics, or
-`s`; playback carries on from the same point. The first time you pick one, its
-dataset downloads, so it takes a while to start.
+`s`; playback carries on from the same point. It loads every audio version at
+startup, so the first run downloads all three datasets and takes a while.
 
 To check an alignment, pick it from the timing menu (or press `t`). The highlight
 then follows its timings instead of the reference, and each line shows its error
