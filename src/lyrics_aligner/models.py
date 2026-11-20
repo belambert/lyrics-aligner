@@ -56,9 +56,9 @@ class Ctc:
         spans = viterbi.align(emissions.float(), words, self.sep, self.config)
         return [None if span is None else seconds(span) for span in spans]
 
-    def cache_path(self, audio: str, id: str) -> Path:
-        """Return where this model's emissions for a track's `audio` are cached."""
-        return EMISSIONS / self.name / audio / f"{id}.pt"
+    def cache_path(self, audio_version: str, id: str) -> Path:
+        """Return where this model's emissions for a track's audio are cached."""
+        return EMISSIONS / self.name / audio_version / f"{id}.pt"
 
     def cached_emissions(self, path: Path, cache: Path | None) -> torch.Tensor:
         """Return the audio's emissions in half precision, from `cache` if it exists."""

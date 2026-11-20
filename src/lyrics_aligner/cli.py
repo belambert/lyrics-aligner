@@ -10,7 +10,7 @@ import typer
 
 from lyrics_aligner import alignments, dataset
 from lyrics_aligner.config import AlignConfig, Star
-from lyrics_aligner.dataset import AUDIO, Track
+from lyrics_aligner.dataset import AUDIO_VERSIONS, Track
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from lyrics_aligner.models import Ctc
 
 app = typer.Typer(no_args_is_help=True)
-Audio = StrEnum("Audio", {a: a for a in AUDIO})  # type: ignore[misc]
+AudioVersion = StrEnum("AudioVersion", {a: a for a in AUDIO_VERSIONS})  # type: ignore[misc]
 # keep in step with models.MODELS, which is slow to import
 Model = StrEnum("Model", {m: m for m in ("mms_fa", "w2v_bert", "sylla")})  # type: ignore[misc]
 
@@ -31,7 +31,9 @@ def main() -> None:
 
 # align's options, named so its signature reads as a list of settings
 ModelOpt = Annotated[Model, typer.Option(help="Model to align with.")]
-AudioOpt = Annotated[Audio, typer.Option(help="Audio to align against.")]
+AudioVersionOpt = Annotated[
+    AudioVersion, typer.Option(help="Version of the audio to align against.")
+]
 StarOpt = Annotated[
     Star, typer.Option(help="Add an optional garbage token between lines or words.")
 ]
@@ -51,7 +53,7 @@ CacheOpt = Annotated[
 @app.command()
 def align(
     model: ModelOpt = Model["mms_fa"],
-    audio: AudioOpt = Audio["htdemucs"],
+    audio_version: AudioVersionOpt = AudioVersion["htdemucs"],
     star: StarOpt = Star.none,
     star_cost: StarCostOpt = 1.0,
     limit: LimitOpt = None,
@@ -70,13 +72,13 @@ def align(
     config = AlignConfig(star, star_cost)
     ctc = MODELS[model.value](device or pick_device(), config)
     tracks = list(dataset.tracks().values())[:limit]
-    emissions = compute_emission_probs(ctc, tracks, audio.value, cache)
+    emissions = compute_emission_probs(ctc, tracks, audio_version.value, cache)
     timings = align_tracks(ctc, tracks, emissions)
 
-    name = alignments.run_name(ctc.name, audio.value, config)
+    name = alignments.run_name(ctc.name, audio_version.value, config)
     if save:
         path = alignments.save(
-            name, timings, model=ctc.name, audio=audio.value, **asdict(config)
+            name, timings, model=ctc.name, audio=audio_version.value, **asdict(config)
         )
         typer.echo(f"Saved {path}")
     typer.echo(f"{name}: {alignments.score(dataset.tracks(), timings)}")
@@ -104,17 +106,17 @@ def inspect(
 
 
 def compute_emission_probs(
-    model: "Ctc", tracks: list[Track], audio: str, cache: bool
+    model: "Ctc", tracks: list[Track], audio_version: str, cache: bool
 ) -> dict[str, "torch.Tensor"]:
-    """Return each track's emissions against its `audio`, printing progress.
+    """Return each track's emissions for `audio_version`, printing progress.
 
     With `cache`, emissions are read from the cache, or computed and saved there.
     """
     emissions = {}
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
-        path = dataset.audio_path(track.id, audio)
-        saved = model.cache_path(audio, track.id) if cache else None
+        path = dataset.audio_path(track.id, audio_version)
+        saved = model.cache_path(audio_version, track.id) if cache else None
         emissions[track.id] = model.cached_emissions(path, saved)
 
         elapsed = time.monotonic() - start

@@ -80,8 +80,8 @@ flowchart LR
     end
 
     subgraph cache[".cache/lrc-bench/"]
-        audio[("#lt;audio#gt;/#lt;id#gt;.flac")]
-        emis[("emissions/#lt;model#gt;/#lt;audio#gt;/#lt;id#gt;.pt")]
+        audio[("#lt;audio version#gt;/#lt;id#gt;.flac")]
+        emis[("emissions/#lt;model#gt;/#lt;audio version#gt;/#lt;id#gt;.pt")]
     end
 
     json[("alignments/*.json<br/>(in git)")]
@@ -143,8 +143,8 @@ classDiagram
 
 `Track` and `Line` are in `dataset.py`, `Score` in `alignments.py`, and
 `Handler` in `inspect.py`. `dataset.py` has no class of its own: `tracks()` loads
-the metadata, `audio_path(id, audio)` extracts audio, and `hf(audio)` and
-`rows(audio)` load each audio's dataset and index it by track. All but
+the metadata, `audio_path(id, audio_version)` extracts audio, and `hf(audio_version)` and
+`rows(audio_version)` load each audio version's dataset and index it by track. All but
 `audio_path` are memoized with `functools.cache`, so each dataset is loaded once
 per process. Two threads loading the same one at once both load it, which only
 wastes time, since `datasets` caches on disk.
@@ -164,7 +164,7 @@ classDiagram
         config: AlignConfig
         model: nn.Module
         align(emissions, lines) list~Span | None~
-        cache_path(audio, id) Path
+        cache_path(audio_version, id) Path
         cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
@@ -213,7 +213,7 @@ can build its enum without importing torch, and a test checks the two agree.
 
 ### Aligning Against Audio
 
-`lyrics-aligner align --model sylla --audio htdemucs --star words`
+`lyrics-aligner align --model sylla --audio-version htdemucs --star words`
 
 ```mermaid
 sequenceDiagram
@@ -225,14 +225,14 @@ sequenceDiagram
     participant A as viterbi
     participant R as alignments
 
-    U->>C: align --model --audio [--star --star-cost] [--limit --no-save]
+    U->>C: align --model --audio-version [--star --star-cost] [--limit --no-save]
     C->>D: tracks()
     D->>D: load_dataset(original), read metadata
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     loop each track (first N with --limit)
-        C->>D: audio_path(id, audio)
+        C->>D: audio_path(id, audio_version)
         D-->>C: .flac (extracted on first use)
-        C->>M: cached_emissions(path, cache_path(audio, id))
+        C->>M: cached_emissions(path, cache_path(audio_version, id))
         alt emissions cached
             M->>M: torch.load(cache)
         else
@@ -317,10 +317,10 @@ sequenceDiagram
     H-->>B: id, title, artists, duration for every track
     B->>H: GET /api/tracks/{id}
     H->>R: load_all(alignments/)
-    H-->>B: track lines + audio + this track's runs
-    B->>H: GET /audio/{audio}/{id}.flac (Range)
-    H->>D: audio_path(id, audio)
-    Note over D: first use of any audio downloads<br/>its whole dataset
+    H-->>B: track lines + audio versions + this track's runs
+    B->>H: GET /audio/{audio version}/{id}.flac (Range)
+    H->>D: audio_path(id, audio_version)
+    Note over D: first use of any audio version downloads<br/>its whole dataset
     H-->>B: 200 or 206 partial content, streamed in 64KB chunks
     B->>B: tick(): highlight active line, show error d per line
 ```
@@ -334,7 +334,7 @@ without a restart.
 `scripts/align.sbatch` wraps one `align` invocation with one GPU, 16GB and a
 1-hour limit, logging to `logs/`. Each job writes its own
 `alignments/<run>.json`, so jobs for different runs can go in parallel. Jobs
-for the same model and audio share the emissions cache, which is written
+for the same model and audio version share the emissions cache, which is written
 atomically.
 
 ## Storage Layout
@@ -344,9 +344,9 @@ atomically.
 ├── original/<track id>.flac          # extracted from the dataset on first use
 ├── htdemucs/<track id>.flac
 ├── htdemucs_ft/<track id>.flac
-└── emissions/<model>/<audio>/<track id>.pt   # fp16 log-probs, ~18MB each
+└── emissions/<model>/<audio version>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
-└── <model>[-star<C>[-words]]-<audio>.json
+└── <model>[-star<C>[-words]]-<audio version>.json
 ~/.cache/huggingface/                 # datasets (parquet and Arrow), w2v-BERT and Sylla weights
 ~/.cache/torch/hub/                   # MMS_FA weights
 ```
@@ -366,7 +366,7 @@ track per line for readable diffs, with no lyrics.
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
 Tests use a synthetic two-track in-memory dataset. An autouse fixture in
-`tests/conftest.py` patches `dataset.load`, `AUDIO` and `CACHE` and clears the
+`tests/conftest.py` patches `dataset.load`, `AUDIO_VERSIONS` and `CACHE` and clears the
 memoized loaders, so tests never touch the network, a real model, or each
 other's data.
 
@@ -389,7 +389,7 @@ Roughly in order of value for the effort.
 ### Correctness and Reproducibility
 
 - **Key the emission cache on what produced it.** The cache path is
-  `<model>/<audio>/<id>.pt`, so changing the windowing, the model revision or
+  `<model>/<audio version>/<id>.pt`, so changing the windowing, the model revision or
   the frame rate silently reuses stale emissions; the README asks you to delete
   the folder by hand. Including a short hash of `(repo, revision, WINDOW,
   CONTEXT, SR)` in the path, or storing it alongside and checking on load,
@@ -398,7 +398,7 @@ Roughly in order of value for the effort.
   revision, so results in the README can drift if upstream changes. Passing a
   `revision=` commit hash to `from_pretrained` and `hf_hub_download` would fix
   them, and would also feed the cache key above.
-- **Record more in run files.** Runs store model, audio and star settings,
+- **Record more in run files.** Runs store model, audio version and star settings,
   but not the code commit, model revision or device. Adding `git rev-parse
   HEAD` and the revision makes old runs explainable.
 

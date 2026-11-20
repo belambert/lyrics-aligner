@@ -48,7 +48,7 @@ def test_api(url: str) -> None:
 
     track = json.load(urllib.request.urlopen(f"{url}/api/tracks/a1"))
     assert track["lines"] == [{"start": 1.0, "end": 2.5, "text": "hello"}]
-    assert track["audio"] == ["original", "vocals"]
+    assert track["audio_versions"] == ["original", "vocals"]
     assert track["alignments"] == {"mms_fa-vocals": [[1.1, 2.4]]}
 
     track = json.load(urllib.request.urlopen(f"{url}/api/tracks/b2"))
@@ -68,7 +68,7 @@ def test_audio_range(url: str) -> None:
     assert urllib.request.urlopen(f"{url}/audio/original/a1.flac").read() == want
 
 
-def test_other_audio(url: str) -> None:
+def test_other_audio_version(url: str) -> None:
     audio = urllib.request.urlopen(f"{url}/audio/vocals/a1.flac").read()
     assert audio == AUDIO["vocals"] + b"a1"
 

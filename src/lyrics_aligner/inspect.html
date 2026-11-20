@@ -86,13 +86,13 @@
     <div id="artists"></div>
     <div class="controls">
       <audio controls preload="auto"></audio>
-      <div id="audio-picker" class="seg" title="Audio"></div>
+      <div id="audio-version-picker" class="seg" title="Audio version"></div>
       <select id="timing" title="Timing to highlight by"></select>
       <select id="rate" title="Playback speed">
         <option>0.5</option><option>0.75</option><option selected>1</option>
       </select>
     </div>
-    <div class="help">Click a line to jump to it · space play/pause · ←/→ 5s · ↑/↓ previous/next line · s next audio · t next timing</div>
+    <div class="help">Click a line to jump to it · space play/pause · ←/→ 5s · ↑/↓ previous/next line · s next audio version · t next timing</div>
   </header>
   <div id="lyrics"></div>
 </main>
@@ -100,7 +100,7 @@
 const $ = s => document.querySelector(s);
 const player = $("audio"), lyricsEl = $("#lyrics"), listEl = $("#tracks");
 let tracks = [], track = null, lineEls = [], cur = -2, manualScrollUntil = 0;
-let audio = "original", timing = "reference";  // kept across tracks when they have them
+let audioVersion = "original", timing = "reference";  // kept across tracks when they have them
 let spans = [];  // each line's {start, end} under the chosen timing, or null if untimed
 const CLOSE = 0.2;  // seconds off the reference start that still counts as a hit
 
@@ -136,7 +136,7 @@ async function select(id) {
   $("#title").textContent = track.title;
   $("#artists").textContent = track.artists.join(", ");
   document.title = `${track.title} · Lyrics Player`;
-  setAudio(track.audio.includes(audio) ? audio : "original", false);
+  setAudioVersion(track.audio_versions.includes(audioVersion) ? audioVersion : "original", false);
   const timings = ["reference", ...Object.keys(track.alignments)];
   $("#timing").replaceChildren(...timings.map(n => new Option(n, n)));
   setTiming(timings.includes(timing) ? timing : "reference");
@@ -172,19 +172,19 @@ function setTiming(name) {
   cur = -2;
 }
 
-// switching audio mid-song keeps the position and play state
-function setAudio(s, keep = true) {
+// switching audio version mid-song keeps the position and play state
+function setAudioVersion(s, keep = true) {
   const t = player.currentTime, playing = keep && !player.paused;
-  audio = s;
+  audioVersion = s;
   player.src = `audio/${s}/${track.id}.flac`;
   player.defaultPlaybackRate = player.playbackRate = +$("#rate").value;
   if (keep) {
     player.addEventListener("loadedmetadata", () => { player.currentTime = t; if (playing) player.play(); }, { once: true });
   }
-  $("#audio-picker").replaceChildren(...track.audio.map(name => {
+  $("#audio-version-picker").replaceChildren(...track.audio_versions.map(name => {
     const b = Object.assign(document.createElement("button"), { textContent: name });
     b.classList.toggle("sel", name === s);
-    b.onclick = () => name !== audio && setAudio(name);
+    b.onclick = () => name !== audioVersion && setAudioVersion(name);
     return b;
   }));
 }
@@ -239,8 +239,8 @@ document.addEventListener("keydown", e => {
       setTiming(ts[(ts.indexOf(timing) + 1) % ts.length]);
     },
     s: () => {
-      const ss = track.audio;
-      if (ss.length > 1) setAudio(ss[(ss.indexOf(audio) + 1) % ss.length]);
+      const vs = track.audio_versions;
+      if (vs.length > 1) setAudioVersion(vs[(vs.indexOf(audioVersion) + 1) % vs.length]);
     },
   };
   if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
