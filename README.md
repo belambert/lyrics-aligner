@@ -145,6 +145,36 @@ open a track, without restarting the player.
 The recordings are copyrighted and for private research use, so the player only
 listens on `127.0.0.1`.
 
+## Adding Lyrics to lrc-lyrics
+
+`add` times the lyrics of a folder of your own songs and adds them to a local
+checkout of [lrc-lyrics](https://github.com/belambert/lrc-lyrics):
+
+    uv run lyrics-aligner add ~/Music/some-album --repo ~/src/lrc-lyrics
+
+For each `.flac`, `.mp3`, `.ogg`, `.opus` or `.wav` file under the folder, it:
+
+1. Reads the title, artist, album and length from the file's tags.
+2. Finds the song's Spotify track id, which names the file in lrc-lyrics. It
+   uses a tag holding a Spotify link or `spotify:track:` URI, as spotDL writes,
+   or else searches Spotify when `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`
+   are set (from an app at <https://developer.spotify.com/dashboard>), taking the
+   result closest in length.
+3. Looks up the plain lyrics on [LRCLIB](https://lrclib.net), matching title,
+   artist and length to within a couple of seconds.
+4. Aligns them to the audio, with `sylla` and `--star words` by default, the best
+   setup on unseparated audio above.
+5. Writes `lyrics/<spotify id>.lrc`, with `[id]`, `[ti]`, `[ar]`, `[al]`,
+   `[length]` and `[re]` tags, one `[mm:ss.xx]` line per lyric line, and a bare
+   end time at each stanza break and after the last line.
+
+Songs are skipped, with the reason printed, when a tag or the Spotify id is
+missing, LRCLIB doesn't know them or has no lyrics, LRCLIB already has timings
+for them, or the repo already has their file (pass `--overwrite` to redo it).
+The new files are committed to the checkout, using its git identity, but not
+pushed, so listen along with a few in a player that shows LRC before you push.
+Pass `--no-commit` to leave them uncommitted.
+
 ## Development
 
     uv run pytest
