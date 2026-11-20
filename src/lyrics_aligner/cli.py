@@ -169,7 +169,8 @@ def add(
     if commit and added:
         plural = "s" if len(added) > 1 else ""
         message = f"feat: add timed lyrics for {len(added)} song{plural}"
-        git(repo, "add", *map(str, added))
+        # git -C resolves paths from the repo, so name them from there
+        git(repo, "add", *(str(p.relative_to(repo)) for p in added))
         git(repo, "commit", "-m", message)
         typer.echo(f"Committed {len(added)} file{plural} to {repo}; push to publish")
 

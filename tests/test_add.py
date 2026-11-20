@@ -69,8 +69,9 @@ def test_add(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lrclib, "lyrics", lambda song: found.get(song.title))
     monkeypatch.setitem(models.MODELS, "sylla", Fake)
 
+    monkeypatch.chdir(tmp_path)  # relative paths, as typed in a shell
     result = CliRunner().invoke(
-        cli.app, ["add", str(music), "--repo", str(repo), "--device", "cpu"]
+        cli.app, ["add", "music", "--repo", "lrc-lyrics", "--device", "cpu"]
     )
     assert result.exit_code == 0, result.output
     assert "Skipped B.flac: its name isn't a Spotify track id" in result.output
