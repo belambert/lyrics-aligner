@@ -152,24 +152,21 @@ checkout of [lrc-lyrics](https://github.com/belambert/lrc-lyrics):
 
     uv run lyrics-aligner add ~/Music/some-album --repo ~/src/lrc-lyrics
 
-For each `.flac`, `.mp3`, `.ogg`, `.opus` or `.wav` file under the folder, it:
+Each audio file is named by its song's Spotify track id, like
+`3uVXrgObuBcBMUOsvwQtob.flac`, the same id that names its file in lrc-lyrics. For
+each `.flac`, `.mp3`, `.ogg`, `.opus` or `.wav` file under the folder, it:
 
 1. Reads the title, artist, album and length from the file's tags.
-2. Finds the song's Spotify track id, which names the file in lrc-lyrics. It
-   uses a tag holding a Spotify link or `spotify:track:` URI, as spotDL writes,
-   or else searches Spotify when `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`
-   are set (from an app at <https://developer.spotify.com/dashboard>), taking the
-   result closest in length.
-3. Looks up the plain lyrics on [LRCLIB](https://lrclib.net), matching title,
+2. Looks up the plain lyrics on [LRCLIB](https://lrclib.net), matching title,
    artist and length to within a couple of seconds.
-4. Aligns them to the audio, with `sylla` and `--star words` by default, the best
+3. Aligns them to the audio, with `sylla` and `--star words` by default, the best
    setup on unseparated audio above.
-5. Writes `lyrics/<spotify id>.lrc`, with `[id]`, `[ti]`, `[ar]`, `[al]`,
+4. Writes `lyrics/<spotify id>.lrc`, with `[id]`, `[ti]`, `[ar]`, `[al]`,
    `[length]` and `[re]` tags, one `[mm:ss.xx]` line per lyric line, and a bare
    end time at each stanza break and after the last line.
 
-Songs are skipped, with the reason printed, when a tag or the Spotify id is
-missing, LRCLIB doesn't know them or has no lyrics, LRCLIB already has timings
+Songs are skipped, with the reason printed, when the file name isn't a Spotify
+track id, the title or artist tag is missing, LRCLIB doesn't know them or has no lyrics, LRCLIB already has timings
 for them, or the repo already has their file (pass `--overwrite` to redo it).
 The new files are committed to the checkout, using its git identity, but not
 pushed, so listen along with a few in a player that shows LRC before you push.

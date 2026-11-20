@@ -27,8 +27,8 @@ The package's modules:
 | `alignments.py` | Naming, saving, loading and scoring alignment runs.          |
 | `config.py`     | `AlignConfig` and the `Star` placement enum; no torch.       |
 | `files.py`      | Atomic file writes, so readers never see a partial file.     |
-| `songs.py`      | Finds audio files and reads their tags and Spotify ids.      |
-| `lookup.py`     | LRCLIB lyrics lookup and Spotify track search.               |
+| `songs.py`      | Finds audio files; reads tags; takes ids from names.         |
+| `lrclib.py`     | Looks up songs' plain lyrics on LRCLIB.                      |
 | `lrc.py`        | Formats timed lyrics as LRC, as lrc-lyrics stores them.      |
 | `inspect.py`    | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | Single-page player UI in vanilla JS.                         |
@@ -50,7 +50,7 @@ flowchart TD
     files["files.py<br/>atomic_write"]
     config["config.py<br/>AlignConfig, Star"]
     songs["songs.py<br/>find, read, Song"]
-    lookup["lookup.py<br/>lyrics, spotify_id"]
+    lrclib["lrclib.py<br/>lyrics, Lyrics"]
     lrc["lrc.py<br/>lrc, stamp"]
 
     cli --> inspect
@@ -64,8 +64,8 @@ flowchart TD
     runs --> dataset
     models & runs --> files
     cli & viterbi & runs --> config
-    cli --> songs & lookup & lrc
-    lookup & lrc --> songs
+    cli --> songs & lrclib & lrc
+    lrclib & lrc --> songs
     lrc --> runs
 ```
 
@@ -356,7 +356,7 @@ sequenceDiagram
     actor U as User
     participant C as cli.add
     participant S as songs
-    participant L as lookup
+    participant L as lrclib
     participant M as Ctc subclass
     participant G as lrc-lyrics checkout
 
@@ -364,11 +364,7 @@ sequenceDiagram
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     loop each audio file (find)
         C->>S: read(path)
-        S-->>C: Song: tags, length, Spotify id from tags
-        opt no Spotify id in tags, credentials set
-            C->>L: spotify_id(song)
-            L-->>C: closest-length search result
-        end
+        S-->>C: Song: tags, length, Spotify id from the file name
         C->>L: lyrics(song)
         L-->>C: LRCLIB plain lyrics, synced?, instrumental?
         alt skipped (no tags, id or lyrics; already synced or in repo)
@@ -384,10 +380,11 @@ sequenceDiagram
     end
 ```
 
-Nothing is cached: each song's emissions are computed, used and dropped. The
-Spotify token is fetched once per run. LRCLIB's `get` endpoint is asked without
-the album, since tags often name another release of the same recording, and with
-the rounded length, which it matches to within two seconds.
+Nothing is cached: each song's emissions are computed, used and dropped. A file
+whose name isn't 22 letters and digits, as Spotify ids are, is skipped. LRCLIB's
+`get` endpoint is asked without the album, since tags often name another release
+of the same recording, and with the rounded length, which it matches to within
+two seconds.
 
 ## Storage Layout
 
@@ -414,8 +411,8 @@ track per line for readable diffs, with no lyrics.
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 | `test_lrc.py`         | LRC timestamps, tags, stanza breaks and untimed lines.               |
-| `test_lookup.py`      | LRCLIB queries and 404s, Spotify search without credentials.         |
-| `test_add.py`         | Tag reading, and `add` end to end with a fake model and git repo.    |
+| `test_lrclib.py`      | LRCLIB queries and 404s.                                             |
+| `test_add.py`         | Tags and ids from names, and `add` end to end with a fake model.     |
 
 Tests use a synthetic two-track in-memory dataset (`tests/conftest.py`), passed
 straight to `make_server` or patched in for `load_dataset`, so they never touch

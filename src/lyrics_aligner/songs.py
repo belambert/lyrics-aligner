@@ -1,4 +1,4 @@
-"""Read the songs in a folder of audio files: their tags, length and Spotify track id."""
+"""Read the songs in a folder of audio files, each named by its Spotify track id."""
 
 import re
 from dataclasses import dataclass
@@ -8,9 +8,7 @@ import mutagen
 
 # formats both mutagen and soundfile read
 EXTENSIONS = {".flac", ".mp3", ".ogg", ".opus", ".wav"}
-SPOTIFY_ID = re.compile(
-    r"(?:open\.spotify\.com/track/|spotify:track:)([0-9A-Za-z]{22})"
-)
+SPOTIFY_ID = re.compile(r"[0-9A-Za-z]{22}")
 
 
 @dataclass(frozen=True)
@@ -29,25 +27,18 @@ def find(folder: Path) -> list[Path]:
 
 
 def read(path: Path) -> Song:
-    """Read a song's tags and length.
-
-    The Spotify id comes from any tag holding a Spotify track link or URI, as
-    downloaders such as spotDL write.
-    """
-    raw = mutagen.File(path)
+    """Read a song's tags and length; its Spotify id is None unless its name is one."""
     easy = mutagen.File(path, easy=True)
     tags = dict(easy.tags or {}) if easy else {}
 
     def tag(key: str) -> str:
         return str(tags.get(key, [""])[0]).strip()
 
-    text = " ".join(map(str, raw.tags.values())) if raw and raw.tags else ""
-    m = SPOTIFY_ID.search(text)
     return Song(
         path,
         tag("title"),
         tag("artist"),
         tag("album"),
-        raw.info.length if raw else 0.0,
-        m[1] if m else None,
+        easy.info.length if easy else 0.0,
+        path.stem if SPOTIFY_ID.fullmatch(path.stem) else None,
     )

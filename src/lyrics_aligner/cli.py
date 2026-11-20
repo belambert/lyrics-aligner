@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from lyrics_aligner import alignments, dataset, lookup, lrc, songs
+from lyrics_aligner import alignments, dataset, lrc, lrclib, songs
 from lyrics_aligner.config import AlignConfig, Star
 from lyrics_aligner.dataset import AUDIO_VERSIONS, Track
 from lyrics_aligner.files import atomic_write
@@ -137,10 +137,9 @@ def add(
 ) -> None:
     """Time a folder of songs' lyrics from LRCLIB and add them to lrc-lyrics.
 
-    Songs need title and artist tags, and a Spotify track id: from a tag holding
-    a Spotify link, or else from a Spotify search when `SPOTIFY_CLIENT_ID` and
-    `SPOTIFY_CLIENT_SECRET` are set. Songs LRCLIB already has timings for are
-    skipped. New files are committed, not pushed.
+    Each file is named by its song's Spotify track id, like `<id>.flac`, and needs
+    title and artist tags. Songs LRCLIB already has timings for are skipped. New
+    files are committed, not pushed.
     """
     out = repo / "lyrics"
     if not out.is_dir():
@@ -216,13 +215,13 @@ def prepare(
     if not (song.title and song.artist):
         return "no title or artist tag"
 
-    id = song.spotify_id or lookup.spotify_id(song)
+    id = song.spotify_id
     if not id:
-        return "no Spotify id (tag one, or set Spotify credentials to search)"
+        return "its name isn't a Spotify track id"
     if (out / f"{id}.lrc").exists() and not overwrite:
         return f"already in the repo as {id}.lrc"
 
-    found = lookup.lyrics(song)
+    found = lrclib.lyrics(song)
     if found is None:
         return "not on LRCLIB"
     if found.synced:
