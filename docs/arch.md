@@ -43,7 +43,7 @@ flowchart TD
     models["models.py<br/>Ctc models"]
     viterbi["viterbi.py<br/>align, viterbi"]
     runs["alignments.py<br/>run_name, save, load_all, score"]
-    dataset["dataset.py<br/>load, track, Track, Line"]
+    dataset["dataset.py<br/>load, Track, Line"]
     files["files.py<br/>atomic_write"]
     config["config.py<br/>AlignConfig, Star"]
 
@@ -121,6 +121,7 @@ classDiagram
         artists: list~str~
         duration: float
         lines: list~Line~
+        from_dict(row)$ Track
     }
     class Score {
         <<frozen dataclass>>
@@ -145,7 +146,7 @@ classDiagram
 
 `Track` and `Line` are in `dataset.py`, `Score` in `alignments.py`, and
 `Handler` in `inspect.py`. `dataset.load(audio_version)` is one `load_dataset`
-call, with the audio column cast to undecoded bytes, and `dataset.track(row)`
+call, with the audio column cast to undecoded bytes, and `Track.from_dict(row)`
 turns a row into a `Track`. Callers keep the dataset they loaded and pass it on.
 
 ### Models
@@ -229,7 +230,7 @@ sequenceDiagram
     C->>D: load(audio_version)
     D-->>C: HF dataset (first N rows with --limit)
     loop each row
-        C->>D: track(row)
+        C->>D: Track.from_dict(row)
         C->>M: cached_emissions(FLAC bytes, cache_path(audio_version, id))
         alt emissions cached
             M->>M: torch.load(cache)

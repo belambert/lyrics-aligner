@@ -75,7 +75,7 @@ def align(
     ds = dataset.load(audio_version.value)
     if limit is not None:
         ds = ds.select(range(min(limit, len(ds))))
-    tracks = [dataset.track(row) for row in ds.remove_columns("audio")]
+    tracks = [Track.from_dict(row) for row in ds.remove_columns("audio")]
     emissions = compute_emission_probs(ctc, ds, audio_version.value, cache)
     timings = align_tracks(ctc, tracks, emissions)
 
@@ -118,7 +118,7 @@ def compute_emission_probs(
     emissions = {}
     start = time.monotonic()
     for i, row in enumerate(ds, 1):
-        track = dataset.track(row)
+        track = Track.from_dict(row)
         saved = model.cache_path(audio_version, track.id) if cache else None
         emissions[track.id] = model.cached_emissions(row["audio"]["bytes"], saved)
 

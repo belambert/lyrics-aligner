@@ -32,7 +32,7 @@ def make_server(
 
     class Bound(Handler):
         audio = data
-        tracks = {t.id: t for t in map(dataset.track, meta)}
+        tracks = {t.id: t for t in map(Track.from_dict, meta)}
         rows = {
             v: {id: i for i, id in enumerate(ds["spotify_track_id"])}
             for v, ds in data.items()

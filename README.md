@@ -31,9 +31,10 @@ copy of it under `~/.cache/huggingface/`, so expect about twice the sizes above.
 
 ```python
 from lyrics_aligner import dataset
+from lyrics_aligner.dataset import Track
 
 for row in dataset.load("htdemucs"):  # or another audio version
-    track = dataset.track(row)  # track.lines holds the reference timings
+    track = Track.from_dict(row)  # track.lines holds the reference timings
     flac = row["audio"]["bytes"]
 ```
 
