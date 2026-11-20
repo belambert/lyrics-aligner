@@ -9,34 +9,28 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from lyrics_aligner import alignments
-from lyrics_aligner.dataset import Dataset
+from lyrics_aligner import alignments, dataset
 
 PAGE = files("lyrics_aligner") / "inspect.html"
 CHUNK = 1 << 16
 
 
 def make_server(
-    ds: Dataset,
-    host: str = "127.0.0.1",
-    port: int = 8000,
-    runs: Path = alignments.DIR,
+    host: str = "127.0.0.1", port: int = 8000, runs: Path = alignments.DIR
 ) -> ThreadingHTTPServer:
     """Build a server for the inspect page; call `serve_forever()` to run it."""
 
     class Bound(Handler):
-        dataset = ds
         runs_dir = runs
 
     return ThreadingHTTPServer((host, port), Bound)
 
 
 class Handler(BaseHTTPRequestHandler):
-    dataset: Dataset
     runs_dir: Path
 
     def do_GET(self) -> None:
-        tracks = self.dataset.tracks
+        tracks = dataset.tracks()
         path = self.path.split("?")[0]
 
         if path == "/":
@@ -57,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
         elif (
             (m := re.fullmatch(r"/audio/(\w+)/(\w+)\.flac", path))
             and m[2] in tracks
-            and m[1] in self.dataset.audio
+            and m[1] in dataset.AUDIO
         ):
             self._audio(m[2], m[1])
         else:
@@ -67,15 +61,15 @@ class Handler(BaseHTTPRequestHandler):
         # runs are reread on every request so new ones show up without a restart
         runs = alignments.load_all(self.runs_dir)
         self._json(
-            asdict(self.dataset.tracks[id])
+            asdict(dataset.tracks()[id])
             | {
-                "audio": list(self.dataset.audio),
+                "audio": list(dataset.AUDIO),
                 "alignments": {n: r[id] for n, r in runs.items() if id in r},
             }
         )
 
     def _audio(self, id: str, audio: str) -> None:
-        path = self.dataset.audio_path(id, audio)
+        path = dataset.audio_path(id, audio)
         size = path.stat().st_size
         try:
             rng = parse_range(self.headers.get("Range"), size)

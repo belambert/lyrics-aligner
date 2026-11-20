@@ -1,19 +1,44 @@
+from collections.abc import Iterator
 from pathlib import Path
 
-import pyarrow as pa
-import pyarrow.parquet as pq
+import datasets
 import pytest
 
-from lyrics_aligner.dataset import Dataset
+from lyrics_aligner import dataset
 
 AUDIO = {"original": bytes(range(256)) * 4, "vocals": b"just the vocals"}
 
 
-@pytest.fixture
-def ds(tmp_path: Path) -> Dataset:
-    """A two-track dataset with original and vocals audio."""
-    for name, audio in AUDIO.items():
-        rows = [
+@pytest.fixture(autouse=True)
+def fake_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """Swap in a two-track dataset with original and vocals audio.
+
+    Yields the repos loaded so far. Autouse, so no test reaches Hugging Face or
+    sees another test's cached data.
+    """
+    loaded: list[str] = []
+
+    def load(repo: str) -> datasets.Dataset:
+        loaded.append(repo)
+        return hf_dataset(AUDIO[repo.removeprefix("user/")])
+
+    monkeypatch.setattr(dataset, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(dataset, "AUDIO", {a: f"user/{a}" for a in AUDIO})
+    monkeypatch.setattr(dataset, "load", load)
+    clear()
+    yield loaded
+    clear()
+
+
+def clear() -> None:
+    for f in (dataset.tracks, dataset.hf, dataset.rows):
+        f.cache_clear()
+
+
+def hf_dataset(audio: bytes) -> datasets.Dataset:
+    """Two tracks laid out like the benchmark's datasets, with `audio` plus the id."""
+    return datasets.Dataset.from_list(
+        [
             {
                 "spotify_track_id": id,
                 "title": f"Song {id}",
@@ -24,13 +49,4 @@ def ds(tmp_path: Path) -> Dataset:
             }
             for id in ["a1", "b2"]
         ]
-        (tmp_path / name / "data").mkdir(parents=True)
-        pq.write_table(
-            pa.Table.from_pylist(rows), tmp_path / name / "data/train-0.parquet"
-        )
-
-    return Dataset(
-        cache=tmp_path / "cache",
-        audio={"original": "user/original", "vocals": "user/vocals"},
-        download=lambda repo: tmp_path / repo.removeprefix("user/"),
     )

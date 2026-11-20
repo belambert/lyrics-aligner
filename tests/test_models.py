@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from lyrics_aligner.cli import Model
-from lyrics_aligner.models import FRAME, MODELS, SR, Ctc, ascii_words
+from lyrics_aligner.models import EMISSIONS, FRAME, MODELS, SR, Ctc, ascii_words
 
 SEC = FRAME / SR
 
@@ -48,6 +48,10 @@ class Fake(Ctc):
 
     def words(self, line: str) -> list[list[int]]:
         return [[1]]
+
+
+def test_cache_path() -> None:
+    assert Fake().cache_path("vocals", "a1") == EMISSIONS / "fake/vocals/a1.pt"
 
 
 def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

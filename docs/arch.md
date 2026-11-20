@@ -43,7 +43,7 @@ flowchart TD
     models["models.py<br/>Ctc models"]
     viterbi["viterbi.py<br/>align, viterbi"]
     runs["alignments.py<br/>run_name, save, load_all, score"]
-    dataset["dataset.py<br/>Dataset, Track, Line"]
+    dataset["dataset.py<br/>tracks, audio_path, Track, Line"]
     files["files.py<br/>atomic_write"]
     config["config.py<br/>AlignConfig, Star"]
 
@@ -87,7 +87,7 @@ flowchart LR
     json[("alignments/*.json<br/>(in git)")]
     browser(["browser"])
 
-    hfdata -- parquet --> dataset -- extracts --> audio
+    hfdata -- datasets --> dataset -- extracts --> audio
     audio --> models
     hfmodels & pt -- weights --> models
     models <-- cached --> emis
@@ -97,9 +97,9 @@ flowchart LR
     audio -- streamed --> inspect -- HTTP --> browser
 ```
 
-`Dataset` decides where everything in the cache goes (`audio_path`,
-`emissions_path`); `Ctc.cached_emissions` reads and writes the emissions file it
-is given. Model weights are cached by Hugging Face and torch under `~/.cache`.
+`dataset.audio_path` decides where extracted audio goes, and `Ctc.cache_path`
+where a model's emissions go; `Ctc.cached_emissions` reads and writes the
+emissions file it is given. Model weights are cached by Hugging Face and torch under `~/.cache`.
 
 ## Classes and Types
 
@@ -123,14 +123,6 @@ classDiagram
         duration: float
         lines: list~Line~
     }
-    class Dataset {
-        cache: Path
-        audio: Mapping~str, str~
-        tracks: dict~str, Track~
-        audio_path(id, audio) Path
-        -_shards_of(audio) dict~str, Path~
-        -_files(audio) list~Path~
-    }
     class Score {
         <<frozen dataclass>>
         lines: int
@@ -141,19 +133,21 @@ classDiagram
     }
     class Handler {
         <<BaseHTTPRequestHandler>>
-        dataset: Dataset
         runs_dir: Path
         do_GET()
     }
 
     Track "1" *-- "*" Line
-    Dataset "1" *-- "*" Track
-    Handler --> Dataset
     Score ..> Track : scored against
 ```
 
-`Dataset`, `Track` and `Line` are in `dataset.py`, `Score` in `alignments.py`,
-and `Handler` in `inspect.py`.
+`Track` and `Line` are in `dataset.py`, `Score` in `alignments.py`, and
+`Handler` in `inspect.py`. `dataset.py` has no class of its own: `tracks()` loads
+the metadata, `audio_path(id, audio)` extracts audio, and `hf(audio)` and
+`rows(audio)` load each audio's dataset and index it by track. All but
+`audio_path` are memoized with `functools.cache`, so each dataset is loaded once
+per process. Two threads loading the same one at once both load it, which only
+wastes time, since `datasets` caches on disk.
 
 ### Models
 
@@ -170,6 +164,7 @@ classDiagram
         config: AlignConfig
         model: nn.Module
         align(emissions, lines) list~Span | None~
+        cache_path(audio, id) Path
         cached_emissions(path, cache) Tensor
         emissions(wav) Tensor
         load() nn.Module*
@@ -225,19 +220,19 @@ sequenceDiagram
     autonumber
     actor U as User
     participant C as cli.align
-    participant D as Dataset
+    participant D as dataset
     participant M as Ctc subclass
     participant A as viterbi
     participant R as alignments
 
     U->>C: align --model --audio [--star --star-cost] [--limit --no-save]
-    C->>D: Dataset()
-    D->>D: download original parquet, read metadata
+    C->>D: tracks()
+    D->>D: load_dataset(original), read metadata
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     loop each track (first N with --limit)
         C->>D: audio_path(id, audio)
         D-->>C: .flac (extracted on first use)
-        C->>M: cached_emissions(path, cache path)
+        C->>M: cached_emissions(path, cache_path(audio, id))
         alt emissions cached
             M->>M: torch.load(cache)
         else
@@ -313,7 +308,7 @@ sequenceDiagram
     autonumber
     participant B as Browser (inspect.html)
     participant H as Handler
-    participant D as Dataset
+    participant D as dataset
     participant R as alignments
 
     B->>H: GET /
@@ -325,7 +320,7 @@ sequenceDiagram
     H-->>B: track lines + audio + this track's runs
     B->>H: GET /audio/{audio}/{id}.flac (Range)
     H->>D: audio_path(id, audio)
-    Note over D: first use of any audio downloads<br/>its whole dataset (under a lock)
+    Note over D: first use of any audio downloads<br/>its whole dataset
     H-->>B: 200 or 206 partial content, streamed in 64KB chunks
     B->>B: tick(): highlight active line, show error d per line
 ```
@@ -346,13 +341,13 @@ atomically.
 
 ```text
 .cache/lrc-bench/                     # gitignored
-├── original/<track id>.flac          # extracted from parquet on first use
+├── original/<track id>.flac          # extracted from the dataset on first use
 ├── htdemucs/<track id>.flac
 ├── htdemucs_ft/<track id>.flac
 └── emissions/<model>/<audio>/<track id>.pt   # fp16 log-probs, ~18MB each
 alignments/                           # committed
 └── <model>[-star<C>[-words]]-<audio>.json
-~/.cache/huggingface/                 # parquet shards, w2v-BERT and Sylla weights
+~/.cache/huggingface/                 # datasets (parquet and Arrow), w2v-BERT and Sylla weights
 ~/.cache/torch/hub/                   # MMS_FA weights
 ```
 
@@ -370,9 +365,10 @@ track per line for readable diffs, with no lyrics.
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
 
-Tests use a synthetic two-track parquet dataset (`tests/conftest.py`) injected
-through `Dataset`'s `download` parameter, so they never touch the network or a
-real model.
+Tests use a synthetic two-track in-memory dataset. An autouse fixture in
+`tests/conftest.py` patches `dataset.load`, `AUDIO` and `CACHE` and clears the
+memoized loaders, so tests never touch the network, a real model, or each
+other's data.
 
 CI runs on pushes to `main` and on PRs:
 

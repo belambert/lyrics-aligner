@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from lyrics_aligner import alignments
+from lyrics_aligner import alignments, dataset
 from lyrics_aligner.config import AlignConfig, Star
-from lyrics_aligner.dataset import AUDIO, Dataset, Track
+from lyrics_aligner.dataset import AUDIO, Track
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
@@ -67,11 +67,10 @@ def align(
     # torch is slow to import, so only commands that need it load it
     from lyrics_aligner.models import MODELS, pick_device
 
-    ds = Dataset()
     config = AlignConfig(star, star_cost)
     ctc = MODELS[model.value](device or pick_device(), config)
-    tracks = list(ds.tracks.values())[:limit]
-    emissions = compute_emission_probs(ds, ctc, tracks, audio.value, cache)
+    tracks = list(dataset.tracks().values())[:limit]
+    emissions = compute_emission_probs(ctc, tracks, audio.value, cache)
     timings = align_tracks(ctc, tracks, emissions)
 
     name = alignments.run_name(ctc.name, audio.value, config)
@@ -80,7 +79,7 @@ def align(
             name, timings, model=ctc.name, audio=audio.value, **asdict(config)
         )
         typer.echo(f"Saved {path}")
-    typer.echo(f"{name}: {alignments.score(ds.tracks, timings)}")
+    typer.echo(f"{name}: {alignments.score(dataset.tracks(), timings)}")
 
 
 @app.command()
@@ -91,7 +90,8 @@ def inspect(
     ] = True,
 ) -> None:
     """Check timings by ear: play tracks with the reference or a run highlighted."""
-    srv = make_server(Dataset(), port=port)
+    dataset.tracks()  # load now, so missing access fails before serving
+    srv = make_server(port=port)
     url = f"http://127.0.0.1:{srv.server_port}/"
     typer.echo(f"Serving {url} (Ctrl-C to stop)")
     if open_browser:
@@ -104,7 +104,7 @@ def inspect(
 
 
 def compute_emission_probs(
-    ds: Dataset, model: "Ctc", tracks: list[Track], audio: str, cache: bool
+    model: "Ctc", tracks: list[Track], audio: str, cache: bool
 ) -> dict[str, "torch.Tensor"]:
     """Return each track's emissions against its `audio`, printing progress.
 
@@ -113,8 +113,8 @@ def compute_emission_probs(
     emissions = {}
     start = time.monotonic()
     for i, track in enumerate(tracks, 1):
-        path = ds.audio_path(track.id, audio)
-        saved = ds.emissions_path(model.name, audio, track.id) if cache else None
+        path = dataset.audio_path(track.id, audio)
+        saved = model.cache_path(audio, track.id) if cache else None
         emissions[track.id] = model.cached_emissions(path, saved)
 
         elapsed = time.monotonic() - start

@@ -1,16 +1,18 @@
-"""Load the LRC-Bench Audio dataset and its separated-vocals versions."""
+"""Load the LRC-Bench Audio dataset and its separated-vocals versions.
 
-import threading
-from collections.abc import Callable, Mapping
+Each audio's dataset is only downloaded once it is first needed, and each track's
+audio is extracted to `CACHE/<audio>/<id>.flac` on first use.
+"""
+
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 
-import pyarrow.dataset as pads
-import pyarrow.parquet as pq
-from huggingface_hub import snapshot_download
+import datasets
 
 from lyrics_aligner.files import atomic_write
 
+CACHE = Path(".cache/lrc-bench")
 ORIGINAL = "original"
 # every kind of audio has the same tracks and lines
 AUDIO = {
@@ -37,77 +39,43 @@ class Track:
     lines: list[Line]
 
 
-def download(repo: str) -> Path:
-    """Download a Hugging Face dataset's parquet shards, returning its local directory."""
-    dir = snapshot_download(
-        repo, repo_type="dataset", allow_patterns=["data/*.parquet"]
-    )
-    return Path(dir)
-
-
-class Dataset:
-    """The benchmark's tracks, with each audio extracted to `cache/<audio>/`.
-
-    An audio's dataset is only downloaded once it is first needed. The cache
-    also holds each model's emissions; this class decides where everything goes.
-    """
-
-    def __init__(
-        self,
-        cache: Path = Path(".cache/lrc-bench"),
-        audio: Mapping[str, str] = AUDIO,
-        download: Callable[[str], Path] = download,
-    ) -> None:
-        self.cache = cache
-        self.audio = audio
-        self._download = download
-        self._shards: dict[str, dict[str, Path]] = {ORIGINAL: {}}
-        self._lock = threading.Lock()
-        self.tracks: dict[str, Track] = {}
-
-        for f in self._files(ORIGINAL):
-            for r in pq.read_table(f, columns=META_COLS).to_pylist():
-                lines = [Line(**ln) for ln in r["lines"]]
-                t = Track(
-                    r["spotify_track_id"],
-                    r["title"],
-                    r["artists"],
-                    r["duration_ms"] / 1000,
-                    lines,
-                )
-                self.tracks[t.id] = t
-                self._shards[ORIGINAL][t.id] = f
-
-    def audio_path(self, id: str, audio: str = ORIGINAL) -> Path:
-        """Return the path of a track's `audio` as FLAC, extracting it on first use."""
-        path = self.cache / audio / f"{id}.flac"
-        if path.exists():
-            return path
-
-        rows = pads.dataset(self._shards_of(audio)[id]).to_table(
-            columns=["audio"], filter=pads.field("spotify_track_id") == id
+@cache
+def tracks() -> dict[str, Track]:
+    """Return the benchmark's tracks by id."""
+    return {
+        r["spotify_track_id"]: Track(
+            r["spotify_track_id"],
+            r["title"],
+            r["artists"],
+            r["duration_ms"] / 1000,
+            [Line(**ln) for ln in r["lines"]],
         )
-        data = rows.column("audio")[0].as_py()["bytes"]
+        for r in hf(ORIGINAL).select_columns(META_COLS)
+    }
+
+
+def audio_path(id: str, audio: str = ORIGINAL) -> Path:
+    """Return the path of a track's `audio` as FLAC, extracting it on first use."""
+    path = CACHE / audio / f"{id}.flac"
+    if not path.exists():
         with atomic_write(path) as tmp:
-            tmp.write_bytes(data)
-        return path
+            tmp.write_bytes(hf(audio)[rows(audio)[id]]["audio"]["bytes"])
+    return path
 
-    def emissions_path(self, model: str, audio: str, id: str) -> Path:
-        """Return where a model's emissions for a track's `audio` are cached."""
-        return self.cache / "emissions" / model / audio / f"{id}.pt"
 
-    def _shards_of(self, audio: str) -> dict[str, Path]:
-        """Map each track to the parquet file holding its `audio`."""
-        with self._lock:
-            if audio not in self._shards:
-                self._shards[audio] = {
-                    id: f
-                    for f in self._files(audio)
-                    for id in pq.read_table(f, columns=["spotify_track_id"])
-                    .column(0)
-                    .to_pylist()
-                }
-            return self._shards[audio]
+# concurrent first calls may each load, which only wastes time: datasets caches on disk
+@cache
+def hf(audio: str) -> datasets.Dataset:
+    """Return the `audio` dataset, with its audio left undecoded."""
+    return load(AUDIO[audio]).cast_column("audio", datasets.Audio(decode=False))
 
-    def _files(self, audio: str) -> list[Path]:
-        return sorted(self._download(self.audio[audio]).glob("data/*.parquet"))
+
+@cache
+def rows(audio: str) -> dict[str, int]:
+    """Map each track id to its row in the `audio` dataset."""
+    return {id: i for i, id in enumerate(hf(audio)["spotify_track_id"])}
+
+
+def load(repo: str) -> datasets.Dataset:
+    """Download a Hugging Face dataset's train split."""
+    return datasets.load_dataset(repo, split="train")
