@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,28 +10,46 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+import datasets
+
 from lyrics_aligner import alignments, dataset
+from lyrics_aligner.dataset import Track
 
 PAGE = files("lyrics_aligner") / "inspect.html"
-CHUNK = 1 << 16
 
 
 def make_server(
-    host: str = "127.0.0.1", port: int = 8000, runs: Path = alignments.DIR
+    data: Mapping[str, datasets.Dataset],
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    runs: Path = alignments.DIR,
 ) -> ThreadingHTTPServer:
-    """Build a server for the inspect page; call `serve_forever()` to run it."""
+    """Build a server for the inspect page; call `serve_forever()` to run it.
+
+    `data` maps each audio version to its dataset, as `dataset.load` returns it.
+    """
+    meta = data[dataset.ORIGINAL].remove_columns("audio")
 
     class Bound(Handler):
+        audio = data
+        tracks = {t.id: t for t in map(Track.from_dict, meta)}
+        rows = {
+            v: {id: i for i, id in enumerate(ds["spotify_track_id"])}
+            for v, ds in data.items()
+        }
         runs_dir = runs
 
     return ThreadingHTTPServer((host, port), Bound)
 
 
 class Handler(BaseHTTPRequestHandler):
+    audio: Mapping[str, datasets.Dataset]
+    tracks: dict[str, Track]
+    rows: dict[str, dict[str, int]]  # audio version -> track id -> row
     runs_dir: Path
 
     def do_GET(self) -> None:
-        tracks = dataset.tracks()
+        tracks = self.tracks
         path = self.path.split("?")[0]
 
         if path == "/":
@@ -51,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         elif (
             (m := re.fullmatch(r"/audio/(\w+)/(\w+)\.flac", path))
             and m[2] in tracks
-            and m[1] in dataset.AUDIO_VERSIONS
+            and m[1] in self.audio
         ):
             self._audio(m[2], m[1])
         else:
@@ -61,16 +80,17 @@ class Handler(BaseHTTPRequestHandler):
         # runs are reread on every request so new ones show up without a restart
         runs = alignments.load_all(self.runs_dir)
         self._json(
-            asdict(dataset.tracks()[id])
+            asdict(self.tracks[id])
             | {
-                "audio_versions": list(dataset.AUDIO_VERSIONS),
+                "audio_versions": list(self.audio),
                 "alignments": {n: r[id] for n, r in runs.items() if id in r},
             }
         )
 
     def _audio(self, id: str, audio_version: str) -> None:
-        path = dataset.audio_path(id, audio_version)
-        size = path.stat().st_size
+        row = self.audio[audio_version][self.rows[audio_version][id]]
+        flac = row["audio"]["bytes"]
+        size = len(flac)
         try:
             rng = parse_range(self.headers.get("Range"), size)
         except ValueError:
@@ -88,15 +108,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()
 
-        with path.open("rb") as f:
-            f.seek(start)
-            left = end - start + 1
-            try:
-                while left > 0 and (buf := f.read(min(CHUNK, left))):
-                    self.wfile.write(buf)
-                    left -= len(buf)
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # browsers drop audio requests whenever they seek
+        try:
+            self.wfile.write(flac[start : end + 1])
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # browsers drop audio requests whenever they seek
 
     def _json(self, obj: Any) -> None:
         self._send(json.dumps(obj).encode(), "application/json")

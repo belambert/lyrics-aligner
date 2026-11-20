@@ -1,10 +1,13 @@
+import io
 from pathlib import Path
 
+import numpy as np
 import pytest
+import soundfile as sf
 import torch
 
 from lyrics_aligner.cli import Model
-from lyrics_aligner.models import EMISSIONS, FRAME, MODELS, SR, Ctc, ascii_words
+from lyrics_aligner.models import EMISSIONS, FRAME, MODELS, SR, Ctc, ascii_words, load
 
 SEC = FRAME / SR
 
@@ -50,16 +53,22 @@ class Fake(Ctc):
         return [[1]]
 
 
+def test_load_decodes_flac() -> None:
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros((SR // 2, 2), dtype="float32"), SR * 2, format="FLAC")
+    assert load(buf.getvalue()).shape == (SR // 4,)  # mono, resampled to SR
+
+
 def test_cache_path() -> None:
     assert Fake().cache_path("vocals", "a1") == EMISSIONS / "fake/vocals/a1.pt"
 
 
 def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("lyrics_aligner.models.load", lambda path: torch.zeros(1))
+    monkeypatch.setattr("lyrics_aligner.models.load", lambda flac: torch.zeros(1))
     m, cache = Fake(), tmp_path / "e/t.pt"
 
-    first = m.cached_emissions(Path("t.flac"), cache)
+    first = m.cached_emissions(b"flac", cache)
     assert cache.exists()
-    assert torch.equal(m.cached_emissions(Path("t.flac"), cache), first)
+    assert torch.equal(m.cached_emissions(b"flac", cache), first)
     assert m.runs == 1
     assert m.align(first, ["a"]) == [(10 * SEC, 11 * SEC)]
