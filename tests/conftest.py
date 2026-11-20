@@ -6,6 +6,7 @@ import pytest
 
 from lyrics_aligner import dataset
 
+# each audio version's audio, before the track id is added
 AUDIO = {"original": bytes(range(256)) * 4, "vocals": b"just the vocals"}
 
 
@@ -23,7 +24,7 @@ def fake_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[list[
         return hf_dataset(AUDIO[repo.removeprefix("user/")])
 
     monkeypatch.setattr(dataset, "CACHE", tmp_path / "cache")
-    monkeypatch.setattr(dataset, "AUDIO", {a: f"user/{a}" for a in AUDIO})
+    monkeypatch.setattr(dataset, "AUDIO_VERSIONS", {a: f"user/{a}" for a in AUDIO})
     monkeypatch.setattr(dataset, "load", load)
     clear()
     yield loaded

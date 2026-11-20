@@ -53,9 +53,11 @@ def score(tracks: Mapping[str, Track], timings: Timings) -> Score:
     )
 
 
-def run_name(model: str, audio: str, config: AlignConfig = AlignConfig()) -> str:
-    """Name a run `<model>[-star<C>[-words]]-<audio>`, as its file is named."""
-    return "-".join(part for part in (model, config.name, audio) if part)
+def run_name(
+    model: str, audio_version: str, config: AlignConfig = AlignConfig()
+) -> str:
+    """Name a run `<model>[-star<C>[-words]]-<audio version>`, as its file is named."""
+    return "-".join(part for part in (model, config.name, audio_version) if part)
 
 
 def save(name: str, timings: Timings, dir: Path = DIR, **meta: object) -> Path:
