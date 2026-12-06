@@ -15,8 +15,8 @@ jobs:
       # index given on the command line isn't explicit.
       UV_INDEX: pypi=https://pypi.org/simple pytorch-cuda=https://download.pytorch.org/whl/cpu
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync
       - run: uv run python -c "import torch; print(torch.__version__)"
       - run: uv run mypy src tests
