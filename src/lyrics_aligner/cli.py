@@ -4,13 +4,15 @@ import time
 import webbrowser
 from dataclasses import asdict
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
 
 import typer
 
-from lyrics_aligner import alignments, dataset
+from lyrics_aligner import alignments, dataset, lrc, lrclib, songs
 from lyrics_aligner.config import AlignConfig, Star
 from lyrics_aligner.dataset import AUDIO_VERSIONS, Track
+from lyrics_aligner.files import atomic_write
 from lyrics_aligner.inspect import make_server
 
 if TYPE_CHECKING:
@@ -27,10 +29,10 @@ Model = StrEnum("Model", {m: m for m in ("mms_fa", "w2v_bert", "sylla")})  # typ
 
 @app.callback()
 def main() -> None:
-    """Experiment with lyrics forced alignment on LRC-Bench Audio."""
+    """Align lyrics to audio: experiments on LRC-Bench Audio, and your own songs."""
 
 
-# align's options, named so its signature reads as a list of settings
+# command options, named so the signatures read as a list of settings
 ModelOpt = Annotated[Model, typer.Option(help="Model to align with.")]
 AudioVersionOpt = Annotated[
     AudioVersion, typer.Option(help="Version of the audio to align against.")
@@ -52,7 +54,7 @@ CacheOpt = Annotated[
 
 
 @app.command()
-def align(
+def benchmark(
     model: ModelOpt = Model["mms_fa"],
     audio_version: AudioVersionOpt = AudioVersion["htdemucs"],
     star: StarOpt = Star.none,
@@ -62,7 +64,7 @@ def align(
     device: DeviceOpt = None,
     cache: CacheOpt = True,
 ) -> None:
-    """Time every track's lyric lines, then save and score them."""
+    """Time every benchmark track's lyric lines, then save and score them."""
     if limit is not None and save:
         # the partial run would replace the full one saved under the same name
         raise typer.BadParameter("needs --no-save", param_hint="--limit")
@@ -108,6 +110,69 @@ def inspect(
         pass
 
 
+PathArg = Annotated[
+    Path, typer.Argument(help="Audio file, or folder of them.", exists=True)
+]
+LyricsOpt = Annotated[
+    Path | None,
+    typer.Option(
+        help="Text file of the lyrics, for a single audio file, instead of LRCLIB's.",
+        exists=True,
+        dir_okay=False,
+    ),
+]
+OutOpt = Annotated[
+    Path | None,
+    typer.Option(help="Folder to write to, not next to the audio.", file_okay=False),
+]
+OverwriteOpt = Annotated[bool, typer.Option(help="Replace existing .lrc files.")]
+
+
+@app.command()
+def align(
+    path: PathArg,
+    lyrics: LyricsOpt = None,
+    out: OutOpt = None,
+    model: ModelOpt = Model["sylla"],
+    star: StarOpt = Star.words,
+    star_cost: StarCostOpt = 1.0,
+    device: DeviceOpt = None,
+    overwrite: OverwriteOpt = False,
+) -> None:
+    """Time the lyrics of a song, or a folder of them, and write LRC files.
+
+    Each .lrc goes next to its audio file, or under --out. Lyrics come from
+    LRCLIB, found by the file's title and artist tags, unless given with --lyrics.
+    """
+    if path.is_file() and path.suffix.lower() not in songs.EXTENSIONS:
+        known = ", ".join(sorted(songs.EXTENSIONS))
+        raise typer.BadParameter(f"not one of {known}", param_hint="PATH")
+    if lyrics and path.is_dir():
+        raise typer.BadParameter("needs a single audio file", param_hint="--lyrics")
+
+    from lyrics_aligner.models import MODELS, pick_device
+
+    config = AlignConfig(star, star_cost)
+    ctc = MODELS[model.value](device or pick_device(), config)
+    by = f"lyrics-aligner ({'-'.join(p for p in (ctc.name, config.name) if p)})"
+    text = lyrics.read_text(encoding="utf-8") if lyrics else None
+
+    # subfolders are kept under `out`, since songs in two may share a name
+    root = path.parent if path.is_file() else path
+    for audio in [path] if path.is_file() else songs.find(path):
+        dest = (out / audio.relative_to(root) if out else audio).with_suffix(".lrc")
+        found = prepare(audio, dest, text, overwrite)
+        if isinstance(found, str):
+            typer.echo(f"Skipped {audio.name}: {found}")
+            continue
+
+        song, lines = found
+        spans = ctc.align(ctc.cached_emissions(audio.read_bytes(), None), lines)
+        with atomic_write(dest) as tmp:
+            tmp.write_text(lrc.lrc(song, lines, spans, by), encoding="utf-8")
+        typer.echo(f"Wrote {dest}")
+
+
 def compute_emission_probs(
     model: "Ctc", ds: "datasets.Dataset", audio_version: str, cache: bool
 ) -> dict[str, "torch.Tensor"]:
@@ -139,3 +204,26 @@ def align_tracks(
     }
     typer.echo(f"Aligned {len(tracks)} tracks ({time.monotonic() - start:.0f}s)")
     return timings
+
+
+def prepare(
+    path: Path, dest: Path, text: str | None, overwrite: bool
+) -> tuple[songs.Song, list[str]] | str:
+    """Return a song and its lyric lines, or why it's skipped.
+
+    The lyrics are `text`, or LRCLIB's if it's None.
+    """
+    song = songs.read(path)
+    if text is None and not (song.title and song.artist):
+        return "no title or artist tag"
+    if dest.exists() and not overwrite:
+        return f"{dest} already exists"
+
+    if text is None:
+        found = lrclib.lyrics(song)
+        if found is None:
+            return "not on LRCLIB"
+        text = "" if found.instrumental else found.plain
+    if not text.strip():
+        return "no lyrics"
+    return song, text.splitlines()

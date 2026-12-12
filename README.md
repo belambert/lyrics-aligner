@@ -38,12 +38,12 @@ for row in dataset.load("htdemucs"):  # or another audio version
     flac = row["audio"]["bytes"]
 ```
 
-## Aligning
+## Benchmarking
 
 Time every track's lyric lines against one audio version with one of the models, and
 score the result:
 
-    uv run lyrics-aligner align --model mms_fa --audio-version htdemucs
+    uv run lyrics-aligner benchmark --model mms_fa --audio-version htdemucs
 
 Each is a CTC letter model: a line's letters are force-aligned to the model's
 per-frame letter probabilities by Viterbi search, and the line runs from its first
@@ -85,10 +85,10 @@ no lyrics), replacing any earlier run with the same name.
 
 ### On a Slurm GPU Machine
 
-`scripts/align.sbatch` runs one alignment through Slurm, passing its arguments on:
+`scripts/benchmark.sbatch` runs one benchmark through Slurm, passing its arguments on:
 
     mkdir -p logs
-    sbatch scripts/align.sbatch --model sylla --audio-version original
+    sbatch scripts/benchmark.sbatch --model sylla --audio-version original
 
 ### Score
 
@@ -144,6 +144,38 @@ open a track, without restarting the player.
 
 The recordings are copyrighted and for private research use, so the player only
 listens on `127.0.0.1`.
+
+## Aligning Your Own Songs
+
+`align` times the lyrics of a song, or of every song in a folder, and writes an
+`.lrc` file next to each audio file:
+
+    uv run lyrics-aligner align song.mp3
+    uv run lyrics-aligner align song.mp3 --lyrics song.txt
+    uv run lyrics-aligner align ~/Music/some-album
+    uv run lyrics-aligner align ~/Music/some-album --out ~/lyrics
+
+`--out` writes them to another folder instead, created if needed, keeping any
+subfolders. `align` reads `.flac`, `.mp3`, `.ogg`, `.opus` and `.wav` files. For
+each one, it:
+
+1. Reads the title, artist, album and length from the file's tags.
+2. Takes the lyrics from the `--lyrics` text file, one lyric line per line, or
+   looks them up on [LRCLIB](https://lrclib.net), matching title, artist and
+   length to within a couple of seconds.
+3. Aligns them to the audio, with `sylla` and `--star words` by default, the best
+   setup on unseparated audio above.
+4. Writes the LRC file, with `[ti]`, `[ar]`, `[al]`, `[length]` and `[re]` tags,
+   one `[mm:ss.xx]` line per lyric line, and a bare end time at each stanza break
+   and after the last line. An audio file named by its Spotify track id, like
+   `3uVXrgObuBcBMUOsvwQtob.flac`, also gets an `[id]` tag.
+
+`--lyrics` works with a single audio file, which then doesn't need any tags. Tags in
+`.wav` files aren't read, so those need `--lyrics`. Songs are aligned even when
+LRCLIB already has timings for them; where it only has synced lyrics, their text is
+used. Songs are skipped, with the reason printed, when the title or artist tag is
+missing, LRCLIB doesn't know them or has no lyrics, or the `.lrc` file already
+exists (pass `--overwrite` to replace it).
 
 ## Development
 
