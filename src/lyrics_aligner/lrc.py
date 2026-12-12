@@ -13,6 +13,7 @@ def lrc(song: Song, lines: list[str], spans: list[Span | None], by: str) -> str:
     """
     tags = {
         "id": song.spotify_id,
+        "isrc": song.isrc,
         "ti": song.title,
         "ar": song.artist,
         "al": song.album,

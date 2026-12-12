@@ -9,6 +9,7 @@ import mutagen
 # formats both mutagen and soundfile read
 EXTENSIONS = {".flac", ".mp3", ".ogg", ".opus", ".wav"}
 SPOTIFY_ID = re.compile(r"[0-9A-Za-z]{22}")
+ISRC = re.compile(r"[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class Song:
     album: str
     duration: float
     spotify_id: str | None
+    isrc: str | None = None  # the same on every release, unlike the Spotify id
 
 
 def find(folder: Path) -> list[Path]:
@@ -35,6 +37,7 @@ def read(path: Path) -> Song:
     def tag(key: str) -> str:
         return str(tags.get(key, [""])[0]).strip()
 
+    isrc = tag("isrc").upper().replace("-", "")
     return Song(
         path,
         tag("title"),
@@ -42,4 +45,5 @@ def read(path: Path) -> Song:
         tag("album"),
         easy.info.length if easy is not None else 0.0,
         path.stem if SPOTIFY_ID.fullmatch(path.stem) else None,
+        isrc if ISRC.fullmatch(isrc) else None,
     )
