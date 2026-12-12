@@ -64,7 +64,7 @@ def test_cache_path() -> None:
 
 
 def test_caches_emissions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("lyrics_aligner.models.load", lambda flac: torch.zeros(1))
+    monkeypatch.setattr("lyrics_aligner.models.load", lambda audio: torch.zeros(1))
     m, cache = Fake(), tmp_path / "e/t.pt"
 
     first = m.cached_emissions(b"flac", cache)

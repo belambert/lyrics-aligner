@@ -20,13 +20,16 @@ The package's modules:
 
 | Module          | Role                                                         |
 |-----------------|--------------------------------------------------------------|
-| `cli.py`        | Typer app with the `align` and `inspect` commands.           |
+| `cli.py`        | Typer app: the `align`, `benchmark` and `inspect` commands.  |
 | `dataset.py`    | Loads each audio version's dataset; turns rows into tracks.  |
 | `models.py`     | CTC models, emission caching, text normalization, audio.     |
 | `viterbi.py`    | Token sequence, Viterbi search, frame spans; no audio.       |
 | `alignments.py` | Naming, saving, loading and scoring alignment runs.          |
 | `config.py`     | `AlignConfig` and the `Star` placement enum; no torch.       |
 | `files.py`      | Atomic file writes, so readers never see a partial file.     |
+| `songs.py`      | Finds audio files; reads tags; takes ids from names.         |
+| `lrclib.py`     | Looks up songs' plain lyrics on LRCLIB.                      |
+| `lrc.py`        | Formats timed lyrics as LRC, with tags.                      |
 | `inspect.py`    | Stdlib HTTP server for the inspect API and audio streaming.  |
 | `inspect.html`  | Single-page player UI in vanilla JS.                         |
 
@@ -38,7 +41,7 @@ Two views: which modules import which, and where data comes from and goes.
 
 ```mermaid
 flowchart TD
-    cli["cli.py<br/>Typer app: align, inspect"]
+    cli["cli.py<br/>Typer app: align, benchmark, inspect"]
     inspect["inspect.py<br/>HTTP server + inspect.html"]
     models["models.py<br/>Ctc models"]
     viterbi["viterbi.py<br/>align, viterbi"]
@@ -46,9 +49,12 @@ flowchart TD
     dataset["dataset.py<br/>load, Track, Line"]
     files["files.py<br/>atomic_write"]
     config["config.py<br/>AlignConfig, Star"]
+    songs["songs.py<br/>find, read, Song"]
+    lrclib["lrclib.py<br/>lyrics, Lyrics"]
+    lrc["lrc.py<br/>lrc, stamp"]
 
     cli --> inspect
-    cli -. "align only" .-> models
+    cli -. "align, benchmark only" .-> models
     cli --> runs
     cli --> dataset
     inspect --> runs
@@ -58,6 +64,9 @@ flowchart TD
     runs --> dataset
     models & runs --> files
     cli & viterbi & runs --> config
+    cli --> songs & lrclib & lrc
+    lrclib & lrc --> songs
+    lrc --> runs
 ```
 
 Imports point one way, with no cycles. `viterbi` depends only on torch and `config`, and
@@ -66,8 +75,8 @@ write their files through `files.atomic_write`, which writes a
 hidden temporary file of its own and renames it, so concurrent readers (other
 Slurm jobs, the inspect server) never see a partial one and concurrent writers
 never share a temporary file. The CLI imports `models`, and with it torch,
-torchaudio and transformers, only inside `align` (the dotted arrow), so
-`inspect` and `--help` never pay for them.
+torchaudio and transformers, only inside `align` and `benchmark` (the
+dotted arrow), so `inspect` and `--help` never pay for them.
 
 ### Data Flow
 
@@ -211,21 +220,21 @@ can build its enum without importing torch, and a test checks the two agree.
 
 ## Workflows
 
-### Aligning Against Audio
+### Benchmarking
 
-`lyrics-aligner align --model sylla --audio-version htdemucs --star words`
+`lyrics-aligner benchmark --model sylla --audio-version htdemucs --star words`
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as User
-    participant C as cli.align
+    participant C as cli.benchmark
     participant D as dataset
     participant M as Ctc subclass
     participant A as viterbi
     participant R as alignments
 
-    U->>C: align --model --audio-version [--star --star-cost] [--limit --no-save]
+    U->>C: benchmark --model --audio-version [--star --star-cost] [--limit --no-save]
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     C->>D: load(audio_version)
     D-->>C: HF dataset (first N rows with --limit)
@@ -331,11 +340,50 @@ without a restart.
 
 ### Running on Slurm
 
-`scripts/align.sbatch` wraps one `align` invocation with one GPU, 16GB and a
+`scripts/benchmark.sbatch` wraps one `benchmark` invocation with one GPU, 16GB and a
 1-hour limit, logging to `logs/`. Each job writes its own
 `alignments/<run>.json`, so jobs for different runs can go in parallel. Jobs
 for the same model and audio version share the emissions cache, which is written
 atomically.
+
+### Aligning Your Own Songs
+
+`lyrics-aligner align <file or folder> [--lyrics <text file>] [--out <folder>]`
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant C as cli.align
+    participant S as songs
+    participant L as lrclib
+    participant M as Ctc subclass
+    participant G as Audio's folder, or --out
+
+    U->>C: align path [--lyrics] [--out] [--model --star --star-cost --overwrite]
+    C->>M: MODELS[name](device, AlignConfig(star, star_cost))
+    loop the audio file, or each in the folder (find)
+        C->>S: read(path)
+        S-->>C: Song: tags, length, Spotify id from the file name
+        opt no --lyrics
+            C->>L: lyrics(song)
+            L-->>C: LRCLIB plain lyrics (or synced, untimed), instrumental?
+        end
+        alt skipped (no tags or lyrics, or .lrc exists)
+            C-->>U: Skipped file: reason
+        else
+            C->>M: cached_emissions(audio bytes, None), align(emissions, lines)
+            M-->>C: list[Span | None]
+            C->>G: write the .lrc (lrc.lrc), atomically
+        end
+    end
+```
+
+Nothing is cached: each song's emissions are computed, used and dropped. Tags are
+only needed to look lyrics up. A file name of 22 letters and digits is taken as a
+Spotify id, and only adds an `[id]` tag. LRCLIB's `get` endpoint is asked without
+the album, since tags often name another release of the same recording, and with
+the rounded length, which it matches to within two seconds.
 
 ## Storage Layout
 
@@ -361,6 +409,9 @@ track per line for readable diffs, with no lyrics.
 | `test_alignments.py`  | Scoring, run names and the save/load round trip.                     |
 | `test_files.py`       | Atomic writes, concurrent writers, and cleanup when a write fails.   |
 | `test_inspect.py`     | Range parsing, JSON API, ranged audio, 404s, against a live server.  |
+| `test_lrc.py`         | LRC timestamps, tags, stanza breaks and untimed lines.               |
+| `test_lrclib.py`      | LRCLIB queries, 404s, and text from synced-only lyrics.              |
+| `test_align.py`       | Tags, ids from names, and `align` end to end with a fake model.      |
 
 Tests use a synthetic two-track in-memory dataset (`tests/conftest.py`), passed
 straight to `make_server` or patched in for `load_dataset`, so they never touch
@@ -400,14 +451,14 @@ Roughly in order of value for the effort.
 
 ### Evaluation
 
-- **Add a `score` (or `report`) command.** Scores are printed only at align
+- **Add a `score` (or `report`) command.** Scores are printed only at benchmark
   time and the README results table is maintained by hand. A command that
   scores every file in `alignments/` and prints the Markdown table would keep
   the README honest and make it easy to rescore with new metrics.
 - **Score line ends and per-track breakdowns.** Only start errors are scored.
   End error and a per-track table, sorted by worst miss, would show where the
   remaining 1 to 5 second misses come from.
-- **Keep word timings.** `align` already knows every letter's frames, so it can
+- **Keep word timings.** `Ctc.align` already knows every letter's frames, so it can
   return word spans at almost no cost. That enables word-level evaluation later
   and word highlighting in the inspect page.
 

@@ -61,13 +61,13 @@ class Ctc:
         """Return where this model's emissions for a track's audio are cached."""
         return EMISSIONS / self.name / audio_version / f"{id}.pt"
 
-    def cached_emissions(self, flac: bytes, cache: Path | None) -> torch.Tensor:
-        """Return a FLAC file's emissions in half precision, from `cache` if it exists."""
+    def cached_emissions(self, audio: bytes, cache: Path | None) -> torch.Tensor:
+        """Return an audio file's emissions in half precision, from `cache` if it exists."""
         if cache and cache.exists():
             return torch.load(cache)
 
         # half precision halves the cache, and rounding fresh ones too keeps runs alike
-        emissions = self.emissions(load(flac)).half()
+        emissions = self.emissions(load(audio)).half()
         if cache:
             with atomic_write(cache) as tmp:
                 torch.save(emissions, tmp)
@@ -197,9 +197,9 @@ def ascii_words(text: str) -> list[str]:
     return re.findall(r"[a-z']+", letters)
 
 
-def load(flac: bytes) -> torch.Tensor:
-    """Decode FLAC audio as mono at the models' sample rate."""
-    wav, sr = sf.read(io.BytesIO(flac), dtype="float32", always_2d=True)
+def load(audio: bytes) -> torch.Tensor:
+    """Decode an audio file (FLAC, MP3, Ogg or WAV) as mono at the models' sample rate."""
+    wav, sr = sf.read(io.BytesIO(audio), dtype="float32", always_2d=True)
     return AF.resample(torch.from_numpy(wav.mean(1)), sr, SR)
 
 
