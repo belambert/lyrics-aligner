@@ -154,12 +154,15 @@ listens on `127.0.0.1`.
     uv run lyrics-aligner align song.mp3 --lyrics song.txt
     uv run lyrics-aligner align ~/Music/some-album
     uv run lyrics-aligner align ~/Music/some-album --out ~/lyrics
+    uv run lyrics-aligner align ~/Music/some-album --repo ../lrc-lyrics
 
 `--out` writes them to another folder instead, created if needed, keeping any
-subfolders. `align` reads `.flac`, `.mp3`, `.ogg`, `.opus` and `.wav` files. For
-each one, it:
+subfolders. `--repo` writes them to a checkout of
+[lrc-lyrics](https://github.com/belambert/lrc-lyrics), as `lyrics/isrc/<ISRC>.lrc`, or
+`lyrics/spotify/<track id>.lrc` for a file without an ISRC tag. `align` reads
+`.flac`, `.mp3`, `.ogg`, `.opus` and `.wav` files. For each one, it:
 
-1. Reads the title, artist, album and length from the file's tags.
+1. Reads the title, artist, album, ISRC and length from the file's tags.
 2. Takes the lyrics from the `--lyrics` text file, one lyric line per line, or
    looks them up on [LRCLIB](https://lrclib.net), matching title, artist and
    length to within a couple of seconds.
@@ -168,14 +171,15 @@ each one, it:
 4. Writes the LRC file, with `[ti]`, `[ar]`, `[al]`, `[length]` and `[re]` tags,
    one `[mm:ss.xx]` line per lyric line, and a bare end time at each stanza break
    and after the last line. An audio file named by its Spotify track id, like
-   `3uVXrgObuBcBMUOsvwQtob.flac`, also gets an `[id]` tag.
+   `3uVXrgObuBcBMUOsvwQtob.flac`, also gets an `[id]` tag, and one
+   with an ISRC tag gets `[isrc]`.
 
 `--lyrics` works with a single audio file, which then doesn't need any tags. Tags in
 `.wav` files aren't read, so those need `--lyrics`. Songs are aligned even when
 LRCLIB already has timings for them; where it only has synced lyrics, their text is
 used. Songs are skipped, with the reason printed, when the title or artist tag is
-missing, LRCLIB doesn't know them or has no lyrics, or the `.lrc` file already
-exists (pass `--overwrite` to replace it).
+missing, LRCLIB doesn't know them or has no lyrics, `--repo` has no id to name them
+by, or the `.lrc` file already exists (pass `--overwrite` to replace it).
 
 ## Development
 

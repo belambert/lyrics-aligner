@@ -39,6 +39,18 @@ def test_read(tmp_path: Path) -> None:
     assert untagged.duration == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize(
+    "tag, isrc",
+    [
+        ("FR9W12242378", "FR9W12242378"),
+        ("fr-9w1-22-42378", "FR9W12242378"),
+        ("?", None),
+    ],
+)
+def test_read_isrc(tmp_path: Path, tag: str, isrc: str | None) -> None:
+    assert songs.read(flac(tmp_path / "a.flac", isrc=tag)).isrc == isrc
+
+
 class Fake(Ctc):
     """Hears each line's single letter one frame after the last."""
 
@@ -120,8 +132,28 @@ def test_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert (out / "01.lrc").exists()
 
 
+def test_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    music, repo = tmp_path / "music", tmp_path / "lrc-lyrics"
+    music.mkdir()
+    repo.mkdir()
+    flac(music / f"{ID}.flac", title="A", artist="X", isrc="FR9W12242378")
+    flac(music / f"{ID[::-1]}.flac", title="B", artist="X")
+    flac(music / "c.flac", title="C", artist="X")
+    monkeypatch.setattr(lrclib, "lyrics", lambda song: Lyrics("a\n\na", False))
+
+    result = align(music, "--repo", repo)
+    assert result.exit_code == 0, result.output
+    assert "Skipped c.flac: no ISRC tag or Spotify id" in result.output
+    lyrics = repo / "lyrics"
+    assert sorted(repo.rglob("*.lrc")) == [
+        lyrics / "isrc" / "FR9W12242378.lrc",
+        lyrics / "spotify" / f"{ID[::-1]}.lrc",
+    ]
+
+
 def test_bad_args(tmp_path: Path) -> None:
     text = tmp_path / "song.txt"
     text.write_text("a")
     assert align(text).exit_code == 2  # not audio
     assert align(tmp_path, "--lyrics", text).exit_code == 2
+    assert align(tmp_path, "--out", tmp_path, "--repo", tmp_path).exit_code == 2

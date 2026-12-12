@@ -3,7 +3,9 @@ from pathlib import Path
 from lyrics_aligner.lrc import lrc, stamp
 from lyrics_aligner.songs import Song
 
-SONG = Song(Path("a.flac"), "Chat noir", "Louis Chedid", "", 175.75, "x" * 22)
+SONG = Song(
+    Path("a.flac"), "Chat noir", "Louis Chedid", "", 175.75, "x" * 22, "FR9W12242378"
+)
 
 
 def test_stamp() -> None:
@@ -17,6 +19,7 @@ def test_lrc() -> None:
     spans = [(1.0, 2.0), (3.0, 4.5), None, None, None, (6.0, 7.25)]
     assert lrc(SONG, lines, spans, "lyrics-aligner (sylla)").splitlines() == [
         f"[id:{'x' * 22}]",
+        "[isrc:FR9W12242378]",
         "[ti:Chat noir]",
         "[ar:Louis Chedid]",
         "[length:175.75]",
