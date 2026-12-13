@@ -125,14 +125,6 @@ OutOpt = Annotated[
     Path | None,
     typer.Option(help="Folder to write to, not next to the audio.", file_okay=False),
 ]
-RepoOpt = Annotated[
-    Path | None,
-    typer.Option(
-        help="Checkout of lrc-lyrics to write to, named by ISRC or Spotify id.",
-        exists=True,
-        file_okay=False,
-    ),
-]
 OverwriteOpt = Annotated[bool, typer.Option(help="Replace existing .lrc files.")]
 
 
@@ -141,7 +133,6 @@ def align(
     path: PathArg,
     lyrics: LyricsOpt = None,
     out: OutOpt = None,
-    repo: RepoOpt = None,
     model: ModelOpt = Model["sylla"],
     star: StarOpt = Star.words,
     star_cost: StarCostOpt = 1.0,
@@ -150,16 +141,14 @@ def align(
 ) -> None:
     """Time the lyrics of a song, or a folder of them, and write LRC files.
 
-    Each .lrc goes next to its audio file, or under --out or --repo. Lyrics come
-    from LRCLIB, found by the file's title and artist tags, unless given with --lyrics.
+    Each .lrc goes next to its audio file, or under --out. Lyrics come from LRCLIB,
+    found by the file's title and artist tags, unless given with --lyrics.
     """
     if path.is_file() and path.suffix.lower() not in songs.EXTENSIONS:
         known = ", ".join(sorted(songs.EXTENSIONS))
         raise typer.BadParameter(f"not one of {known}", param_hint="PATH")
     if lyrics and path.is_dir():
         raise typer.BadParameter("needs a single audio file", param_hint="--lyrics")
-    if out and repo:
-        raise typer.BadParameter("can't be used with --out", param_hint="--repo")
 
     from lyrics_aligner.models import MODELS, pick_device
 
@@ -172,12 +161,7 @@ def align(
     root = path.parent if path.is_file() else path
     for audio in [path] if path.is_file() else songs.find(path):
         song = songs.read(audio)
-        if repo:
-            if (dest := repo_path(repo, song)) is None:
-                typer.echo(f"Skipped {audio.name}: no ISRC tag or Spotify id")
-                continue
-        else:
-            dest = (out / audio.relative_to(root) if out else audio).with_suffix(".lrc")
+        dest = (out / audio.relative_to(root) if out else audio).with_suffix(".lrc")
         lines = prepare(song, dest, text, overwrite)
         if isinstance(lines, str):
             typer.echo(f"Skipped {audio.name}: {lines}")
@@ -220,16 +204,6 @@ def align_tracks(
     }
     typer.echo(f"Aligned {len(tracks)} tracks ({time.monotonic() - start:.0f}s)")
     return timings
-
-
-def repo_path(repo: Path, song: songs.Song) -> Path | None:
-    """Return where lrc-lyrics keeps a song's file, or None if it has no id to name it by."""
-    # Spotify can report different track ids for one recording, so ISRC comes first
-    if song.isrc:
-        return repo / "lyrics" / "isrc" / f"{song.isrc}.lrc"
-    if song.spotify_id:
-        return repo / "lyrics" / "spotify" / f"{song.spotify_id}.lrc"
-    return None
 
 
 def prepare(
