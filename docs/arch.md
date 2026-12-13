@@ -348,7 +348,7 @@ atomically.
 
 ### Aligning Your Own Songs
 
-`lyrics-aligner align <file or folder> [--lyrics <text file>] [--out <folder> | --repo <lrc-lyrics>]`
+`lyrics-aligner align <file or folder> [--lyrics <text file>] [--out <folder>]`
 
 ```mermaid
 sequenceDiagram
@@ -358,9 +358,9 @@ sequenceDiagram
     participant S as songs
     participant L as lrclib
     participant M as Ctc subclass
-    participant G as Audio's folder, --out or --repo
+    participant G as Audio's folder, or --out
 
-    U->>C: align path [--lyrics] [--out | --repo] [--model --star --star-cost --overwrite]
+    U->>C: align path [--lyrics] [--out] [--model --star --star-cost --overwrite]
     C->>M: MODELS[name](device, AlignConfig(star, star_cost))
     loop the audio file, or each in the folder (find)
         C->>S: read(path)
@@ -381,8 +381,7 @@ sequenceDiagram
 
 Nothing is cached: each song's emissions are computed, used and dropped. Tags are
 only needed to look lyrics up. A file name of 22 letters and digits is taken as a
-Spotify id, which adds an `[id]` tag. `--repo` names files for lrc-lyrics by the ISRC
-tag, since Spotify can report different ids for one recording, or else by that id.
+Spotify id, which adds an `[id]` tag.
 LRCLIB's `get` endpoint is asked without the album, since tags often name another
 release of the same recording, and with the rounded length, which it matches to
 within two seconds.

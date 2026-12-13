@@ -154,13 +154,12 @@ listens on `127.0.0.1`.
     uv run lyrics-aligner align song.mp3 --lyrics song.txt
     uv run lyrics-aligner align ~/Music/some-album
     uv run lyrics-aligner align ~/Music/some-album --out ~/lyrics
-    uv run lyrics-aligner align ~/Music/some-album --repo ../lrc-lyrics
+    uv run lyrics-aligner align ~/Music/some-album --out ../lrc-lyrics/lyrics/spotify
 
 `--out` writes them to another folder instead, created if needed, keeping any
-subfolders. `--repo` writes them to a checkout of
-[lrc-lyrics](https://github.com/belambert/lrc-lyrics), as `lyrics/isrc/<ISRC>.lrc`, or
-`lyrics/spotify/<track id>.lrc` for a file without an ISRC tag. `align` reads
-`.flac`, `.mp3`, `.ogg`, `.opus` and `.wav` files. For each one, it:
+subfolders. Files keep the audio's name, so recordings named by Spotify track id can go
+straight into [lrc-lyrics](https://github.com/belambert/lrc-lyrics)'s `lyrics/spotify/`.
+`align` reads `.flac`, `.mp3`, `.ogg`, `.opus` and `.wav` files. For each one, it:
 
 1. Reads the title, artist, album, ISRC and length from the file's tags.
 2. Takes the lyrics from the `--lyrics` text file, one lyric line per line, or
@@ -178,8 +177,8 @@ subfolders. `--repo` writes them to a checkout of
 `.wav` files aren't read, so those need `--lyrics`. Songs are aligned even when
 LRCLIB already has timings for them; where it only has synced lyrics, their text is
 used. Songs are skipped, with the reason printed, when the title or artist tag is
-missing, LRCLIB doesn't know them or has no lyrics, `--repo` has no id to name them
-by, or the `.lrc` file already exists (pass `--overwrite` to replace it).
+missing, LRCLIB doesn't know them or has no lyrics, or the `.lrc` file already
+exists (pass `--overwrite` to replace it).
 
 ## Development
 
