@@ -154,11 +154,11 @@ listens on `127.0.0.1`.
     uv run lyrics-aligner align song.mp3 --lyrics song.txt
     uv run lyrics-aligner align ~/Music/some-album
     uv run lyrics-aligner align ~/Music/some-album --out ~/lyrics
-    uv run lyrics-aligner align ~/Music/some-album --out ../lrc-lyrics/lyrics/spotify
+    uv run lyrics-aligner align ~/Music/some-album --out ../lrc-lyrics/lyrics
 
 `--out` writes them to another folder instead, created if needed, keeping any
 subfolders. Files keep the audio's name, so recordings named by Spotify track id can go
-straight into [lrc-lyrics](https://github.com/belambert/lrc-lyrics)'s `lyrics/spotify/`.
+straight into [lrc-lyrics](https://github.com/belambert/lrc-lyrics)'s `lyrics/`.
 `align` reads `.flac`, `.mp3`, `.ogg`, `.opus` and `.wav` files. For each one, it:
 
 1. Reads the title, artist, album, ISRC and length from the file's tags.
